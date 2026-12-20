@@ -4,6 +4,16 @@
 
 > 当前版本：**v1.8**（versionCode 73），目标 ABI `arm64-v8a`。
 
+## 下载
+
+安装包通过 GitHub Releases 发布：[最新版本](https://github.com/TCDTH/360Cam/releases/latest)
+
+| 版本 | 安装包 | 大小 | SHA-256 |
+| --- | --- | --- | --- |
+| v1.8 | [360Cam-v1.8.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8/360Cam-v1.8.apk) | 25.5 MB | `f9b9b43f74735059f39faaa14d75982dd12daba3704820853bd6aa864a2201c8` |
+
+> APK 使用 debug keystore 签名，仅供个人学习研究使用。
+
 ## 重要说明：仓库不包含可构建所需的闭源文件
 
 本项目依赖从官方客户端提取的第三方 SDK（GodSee / 智汇云 P2P 播放与 RTC 原生库、SDK jar、对讲追加 dex）。这些文件版权归原厂所有，**不随本仓库分发**，因此克隆后无法直接构建出可用的 APK。如需自行研究构建，请自备合法来源的以下文件并放回对应路径：
