@@ -1,0 +1,42 @@
+# 构建产物与本地缓存
+build/
+.gradle/
+.kotlin/
+app/build/
+app/.cxx/
+local.properties
+*.iml
+.idea/
+*.hprof
+
+# 交付产物
+*.apk
+*.aab
+*.idsig
+release/
+ClearCam/*.apk
+
+# 第三方闭源二进制（从官方客户端提取，不随公开仓库分发）
+ClearCam/app/libs/
+ClearCam/app/src/main/jniLibs/
+ClearCam/tools/
+tools/
+*.so
+*.dex
+
+# 内部逆向/交接资料
+docs/
+HANDOVER.md
+ClearCam/docs/
+ClearCam/README.md
+
+# 敏感数据：抓包、截图、日志、登录态备份（含真实会话 Cookie，绝不可入库/外传）
+_capture/
+*backup*.tar
+*.har
+*.pcap
+
+# 系统与编辑器杂项
+.DS_Store
+Thumbs.db
+*.log

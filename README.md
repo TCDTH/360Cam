@@ -1,0 +1,65 @@
+# 360Cam
+
+用 Jetpack Compose + COUI 实现的第三方 360 摄像机客户端（包名 `com.clearcam.app`），只保留查看自己的摄像机所需的功能：登录、设备列表、实时预览、云录像、卡录像、事件、语音对讲、常看位置（云台收藏）与护眼模式，不含广告、会员弹窗、商城与推荐流。
+
+> 当前版本：**v1.8**（versionCode 73），目标 ABI `arm64-v8a`。
+
+## 重要说明：仓库不包含可构建所需的闭源文件
+
+本项目依赖从官方客户端提取的第三方 SDK（GodSee / 智汇云 P2P 播放与 RTC 原生库、SDK jar、对讲追加 dex）。这些文件版权归原厂所有，**不随本仓库分发**，因此克隆后无法直接构建出可用的 APK。如需自行研究构建，请自备合法来源的以下文件并放回对应路径：
+
+| 路径 | 需要的文件 |
+| --- | --- |
+| `ClearCam/app/libs/` | `qhvc_net_sdk.jar`、`qhvc_player_sdk.jar`、`qhvc_tools_sdk.jar` |
+| `ClearCam/app/src/main/jniLibs/arm64-v8a/` | GodSee P2P / RTC 播放相关 `.so` |
+| `ClearCam/tools/` | `add_rtc_dex.py`、`rtc_extra.dex`（对讲 dex 追加） |
+
+## 目录结构
+
+| 路径 | 说明 |
+| --- | --- |
+| `ClearCam/` | Android 工程（Kotlin / Gradle KTS） |
+| `ClearCam/app/src/main/java/com/clearcam/app/data/` | 数据层：`api`（360 登录 / 回放 / IoT / 云台接口）、`sdcard`（GodSees P2P、对讲、卡录像）、`repository`、`store` |
+| `ClearCam/app/src/main/java/com/clearcam/app/ui/` | Compose 界面：`screen`（登录、设备列表、详情、设置、关于）、`components`、`theme`（普通 / 护眼双色板） |
+| `ClearCam/app/src/main/java/com/qihoo/`、`net/qihoo/` | 与官方 SDK 对接的兼容 Java 类 |
+| `ClearCam/app/src/main/res/` | 图标、字符串、主题与网络安全配置 |
+
+## 功能概览
+
+- **账号登录**：复刻 360 passport 流程，支持账号密码、图形验证码、78502 二次验证自动转官方 H5 登录，Cookie 持久化与冷启动自动恢复
+- **设备列表**：`/web/myList` 拉取设备并缓存，离线可看缓存
+- **实时预览**：`/app/playV2` 取流 → 本地同源中继 → WebView 内嵌 QhwwPlayer 解密播放；悬浮小窗与全屏切换
+- **卡录像**：官方 `liblocalserver.so` + GodSees P2P 回灌授权，24 小时时间轴拖动、录像片段列表与日期切换
+- **事件（云录像）**：按天分页拉取云端事件，换预签名 URL 交系统播放器播放
+- **语音对讲**：`QHVCRTCClient` 双向 RTC 对讲
+- **常看位置**：云台收藏点位的加载、调用与预加载
+- **设置 / 我的**：护眼模式（低亮度暖纸底色，覆盖全部界面与系统弹窗）、账号管理与关于
+
+## 构建流程（自备闭源依赖后）
+
+环境：JDK 17+（实测 JDK 21）、Android SDK Platform 37、build-tools 36.0.0。
+
+```bash
+cd ClearCam
+./gradlew.bat assembleRelease --offline
+
+# 1) 追加 RTC dex
+python tools/add_rtc_dex.py app/build/outputs/apk/release/app-release-unsigned.apk \
+  tools/rtc_extra.dex app/build/outputs/apk/release/withrtc.apk
+
+# 2) 对齐
+zipalign -p -f 4 app/build/outputs/apk/release/withrtc.apk app/build/outputs/apk/release/aligned.apk
+
+# 3) 签名（示例使用本机 debug keystore）
+apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --key-pass pass:android \
+  --ks-key-alias androiddebugkey --out 360Cam-v1.8.apk app/build/outputs/apk/release/aligned.apk
+```
+
+- debug APK 不含 `rtc_extra.dex`，无法测试对讲；
+- 版本号在 `ClearCam/app/build.gradle.kts` 的 `versionCode` / `versionName`。
+
+## 合规声明
+
+- 本项目仅用于个人学习研究，访问你自己的 360 账号与设备。请遵守 360 服务条款及当地法律法规。
+- 请勿将本项目用于商业用途、批量控制他人设备或任何侵权、违法行为。
+- 仓库源码按现状提供，不附带任何担保；因使用产生的账号、设备或法律风险由使用者自行承担。

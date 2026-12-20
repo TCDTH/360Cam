@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 柔和外光晕 -->
+    <path
+        android:pathData="M54,25 A29,29 0 1,1 53.99,25 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF7FD4FF"
+        android:strokeAlpha="0.22"
+        android:strokeWidth="1.6" />
+    <!-- 白色镜头外圈 -->
+    <path
+        android:pathData="M54,28 A26,26 0 1,1 53.99,28 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFF4FAFF"
+        android:strokeAlpha="0.95"
+        android:strokeWidth="3.2" />
+    <!-- 镜头蓝宝石玻璃 -->
+    <path android:pathData="M54,35 A19,19 0 1,1 53.99,35 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="38"
+                android:startY="38"
+                android:endX="70"
+                android:endY="70">
+                <item android:offset="0.0" android:color="#FF7FE0FF" />
+                <item android:offset="0.45" android:color="#FF2BA3FF" />
+                <item android:offset="1.0" android:color="#FF1560E0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 光圈暗孔 -->
+    <path
+        android:pathData="M54,43.5 A10.5,10.5 0 1,1 53.99,43.5 Z"
+        android:fillColor="#FF06152B" />
+    <!-- 瞳孔内圈反光 -->
+    <path
+        android:pathData="M54,46.5 A7.5,7.5 0 1,1 53.99,46.5 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF3FA8FF"
+        android:strokeAlpha="0.35"
+        android:strokeWidth="1.4" />
+    <!-- 高光 -->
+    <path
+        android:pathData="M47.5,41.5 A4.2,4.2 0 1,1 47.49,41.5 Z"
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.92" />
+    <path
+        android:pathData="M61,60.4 A1.9,1.9 0 1,1 60.99,60.4 Z"
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.5" />
+    <!-- 录制指示红点（白边） -->
+    <path
+        android:pathData="M74,33 A4.6,4.6 0 1,1 73.99,33 Z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M74,34.1 A3.3,3.3 0 1,1 73.99,34.1 Z"
+        android:fillColor="#FFFF4136" />
+</vector>
