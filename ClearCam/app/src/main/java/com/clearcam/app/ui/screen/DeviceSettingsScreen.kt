@@ -5,12 +5,8 @@ import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.SharedPreferences
-import android.os.Handler
-import android.os.Looper
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.core.content.edit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,8 +74,8 @@ import java.util.Locale
 
 /** 设备设置子页面。 */
 private enum class SettingsPage {
-    Main, DeviceInfo, Share, SleepTime, SmartPower, Care, CareSensitivity, CareTime,
-    Notify, Sound, Install, Storage, Cloud, Ota, Group, Net,
+    Main, DeviceInfo, SleepTime, SmartPower, Care, CareSensitivity, CareCrySensitivity, CareTime,
+    Sound, NightVision, Clarity, Install, Storage, Group,
 }
 
 /**
@@ -95,7 +91,6 @@ fun DeviceSettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = remember { context.getSharedPreferences("device_local_prefs", Context.MODE_PRIVATE) }
 
     var page by remember { mutableStateOf(SettingsPage.Main) }
     var props by remember { mutableStateOf<JsonObject?>(null) }
@@ -106,8 +101,6 @@ fun DeviceSettingsScreen(
     var loading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var busyKey by remember { mutableStateOf<String?>(null) }
-    var showRemoveDialog by remember { mutableStateOf(false) }
-    var notifyEnabled by remember { mutableStateOf(prefs.getBoolean("notify_enabled", true)) }
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
@@ -189,11 +182,9 @@ fun DeviceSettingsScreen(
                             info = info,
                             timeOff = timeOff,
                             deviceGroup = deviceGroup,
-                            notifyEnabled = notifyEnabled,
                             busyKey = busyKey,
                             onToggle = { key, value, msg -> applyProp(key, value, msg) },
                             onOpen = { page = it },
-                            onRemove = { showRemoveDialog = true },
                         )
                     }
                 }
@@ -201,10 +192,6 @@ fun DeviceSettingsScreen(
             SettingsPage.DeviceInfo -> {
                 SettingsTopBar(title = "关于 ${info?.strProp("product_name")?.takeIf { it.isNotBlank() } ?: device.displayName}", onBack = { page = SettingsPage.Main })
                 DeviceInfoPage(device = device, productKey = productKey, info = info, toast = ::toast)
-            }
-            SettingsPage.Share -> {
-                SettingsTopBar(title = "管理共享设备", onBack = { page = SettingsPage.Main })
-                SharePage()
             }
             SettingsPage.SleepTime -> {
                 TimeRangeScreen(
@@ -226,9 +213,18 @@ fun DeviceSettingsScreen(
             SettingsPage.SmartPower -> {
                 SettingsTopBar(title = "智能开关机", onBack = { page = SettingsPage.Main })
                 SmartPowerPage(
+                    hasPing = p.containsKey(DeviceSettingsApi.P_PING_IP_OFF),
+                    hasMacList = p.containsKey(DeviceSettingsApi.P_PHONE_MAC_LIST),
                     enabled = p.boolProp(DeviceSettingsApi.P_PING_IP_OFF, false),
-                    prefs = prefs,
+                    macs = DeviceSettingsApi.parsePhoneMacList(p.strProp(DeviceSettingsApi.P_PHONE_MAC_LIST)),
                     onToggle = { applyProp(DeviceSettingsApi.P_PING_IP_OFF, DeviceSettingsApi.boolValue(it)) },
+                    onMacsChange = { macs ->
+                        applyProp(
+                            DeviceSettingsApi.P_PHONE_MAC_LIST,
+                            DeviceSettingsApi.strValue(DeviceSettingsApi.buildPhoneMacList(macs)),
+                            okMsg = if (macs.isEmpty()) "已清除手机MAC地址" else "手机MAC地址已保存",
+                        )
+                    },
                 )
             }
             SettingsPage.Care -> {
@@ -239,14 +235,28 @@ fun DeviceSettingsScreen(
                     onToggle = { key, value -> applyProp(key, DeviceSettingsApi.boolValue(value)) },
                     onOpenTime = { page = SettingsPage.CareTime },
                     onOpenSensitivity = { page = SettingsPage.CareSensitivity },
+                    onOpenCrySensitivity = { page = SettingsPage.CareCrySensitivity },
                 )
             }
             SettingsPage.CareSensitivity -> {
-                SettingsTopBar(title = "灵敏度设置", onBack = { page = SettingsPage.Care })
-                SensitivityPage(
+                SettingsTopBar(title = "侦测灵敏度", onBack = { page = SettingsPage.Care })
+                OptionPage(
+                    options = listOf(0 to "低灵敏度", 1 to "中灵敏度", 2 to "高灵敏度"),
                     current = p.intProp(DeviceSettingsApi.P_DETECT_SENSITIVITY, 1),
                     onPick = { v ->
                         applyProp(DeviceSettingsApi.P_DETECT_SENSITIVITY, DeviceSettingsApi.intValue(v)) {
+                            page = SettingsPage.Care
+                        }
+                    },
+                )
+            }
+            SettingsPage.CareCrySensitivity -> {
+                SettingsTopBar(title = "哭声侦测灵敏度", onBack = { page = SettingsPage.Care })
+                OptionPage(
+                    options = listOf(0 to "低灵敏度", 1 to "中灵敏度", 2 to "高灵敏度"),
+                    current = p.intProp(DeviceSettingsApi.P_CRY_SENSITIVITY, 1),
+                    onPick = { v ->
+                        applyProp(DeviceSettingsApi.P_CRY_SENSITIVITY, DeviceSettingsApi.intValue(v)) {
                             page = SettingsPage.Care
                         }
                     },
@@ -269,17 +279,6 @@ fun DeviceSettingsScreen(
                     },
                 )
             }
-            SettingsPage.Notify -> {
-                SettingsTopBar(title = "消息通知", onBack = { page = SettingsPage.Main })
-                NotifyPage(
-                    enabled = notifyEnabled,
-                    prefs = prefs,
-                    onEnabledChange = {
-                        notifyEnabled = it
-                        prefs.edit { putBoolean("notify_enabled", it) }
-                    },
-                )
-            }
             SettingsPage.Sound -> {
                 SettingsTopBar(title = "画面、夜视及声音", onBack = { page = SettingsPage.Main })
                 SoundPage(
@@ -287,6 +286,35 @@ fun DeviceSettingsScreen(
                     onToggle = { key, value -> applyProp(key, DeviceSettingsApi.boolValue(value)) },
                     onVolumeChange = { v -> applyProp(DeviceSettingsApi.P_VOLUME, DeviceSettingsApi.intValue(v)) },
                     onOpenInstall = { page = SettingsPage.Install },
+                    onOpenNightVision = { page = SettingsPage.NightVision },
+                    onOpenClarity = { page = SettingsPage.Clarity },
+                )
+            }
+            SettingsPage.NightVision -> {
+                SettingsTopBar(title = "夜视模式", onBack = { page = SettingsPage.Sound })
+                OptionPage(
+                    options = listOf(0 to "关", 1 to "开", 2 to "自动"),
+                    current = p.intProp(DeviceSettingsApi.P_NIGHTVISION, 2),
+                    onPick = { v ->
+                        applyProp(DeviceSettingsApi.P_NIGHTVISION, DeviceSettingsApi.intValue(v), okMsg = "夜视模式已切换") {
+                            page = SettingsPage.Sound
+                        }
+                    },
+                )
+            }
+            SettingsPage.Clarity -> {
+                SettingsTopBar(title = "清晰度", onBack = { page = SettingsPage.Sound })
+                OptionPage(
+                    options = listOf(
+                        0 to "流畅", 1 to "高清", 2 to "超清", 3 to "超高清", 4 to "自适应",
+                        5 to "2.5K高清", 6 to "3K高清", 7 to "3.5K高清", 8 to "4K极清",
+                    ),
+                    current = p.intProp(DeviceSettingsApi.P_CLARITY_MODE, 2),
+                    onPick = { v ->
+                        applyProp(DeviceSettingsApi.P_CLARITY_MODE, DeviceSettingsApi.intValue(v), okMsg = "清晰度已切换") {
+                            page = SettingsPage.Sound
+                        }
+                    },
                 )
             }
             SettingsPage.Install -> {
@@ -306,22 +334,15 @@ fun DeviceSettingsScreen(
                 })
                 StoragePage(
                     props = p,
+                    onTip = { toast("存储卡是电子耗材，和累计存储总量有关") },
                     onFormat = {
                         scope.launch {
                             viewModel.ptzInvoke(device.serial, DeviceSettingsApi.SVC_SD_FORMAT, "{}", async = true)
-                                .onSuccess { toast("已发送格式化指令，请稍候") }
+                                .onSuccess { toast("已发送格式化指令，请稍候"); refreshProps() }
                                 .onFailure { toast("格式化失败：${it.message ?: "请稍后重试"}") }
                         }
                     },
                 )
-            }
-            SettingsPage.Cloud -> {
-                SettingsTopBar(title = "云录像设置", onBack = { page = SettingsPage.Main })
-                CloudPage()
-            }
-            SettingsPage.Ota -> {
-                SettingsTopBar(title = "固件更新", onBack = { page = SettingsPage.Main })
-                OtaPage(info = info, device = device)
             }
             SettingsPage.Group -> {
                 SettingsTopBar(title = "移动至分组", onBack = { page = SettingsPage.Main })
@@ -353,37 +374,7 @@ fun DeviceSettingsScreen(
                     },
                 )
             }
-            SettingsPage.Net -> {
-                SettingsTopBar(title = "第一步 准备摄像机", onBack = { page = SettingsPage.Main })
-                NetConfigPage(toast = ::toast)
-            }
         }
-    }
-
-    if (showRemoveDialog) {
-        AlertDialog(
-            onDismissRequest = { showRemoveDialog = false },
-            containerColor = CC.cardBg,
-            shape = RoundedCornerShape(16.dp),
-            title = { Text("移除设备", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CC.textPrimary) },
-            text = {
-                Text(
-                    "移除后，该摄像机将从当前账号解绑，确定要移除「${device.displayName}」吗？",
-                    fontSize = 14.sp,
-                    color = CC.textPrimary,
-                    lineHeight = 22.sp,
-                )
-            },
-            confirmButton = {
-                DialogTextButton("移除", color = OfficialCallRed) {
-                    showRemoveDialog = false
-                    toast("为保障账号安全，请在官方 App 中移除设备")
-                }
-            },
-            dismissButton = {
-                DialogTextButton("取消") { showRemoveDialog = false }
-            },
-        )
     }
 }
 
@@ -416,13 +407,15 @@ private fun MainSettingsContent(
     info: JsonObject?,
     timeOff: TimeRangeSetting,
     deviceGroup: IotGroup?,
-    notifyEnabled: Boolean,
     busyKey: String?,
     onToggle: (String, JsonElement, String?) -> Unit,
     onOpen: (SettingsPage) -> Unit,
-    onRemove: () -> Unit,
 ) {
     val cameraOn = props.boolProp(DeviceSettingsApi.P_SWITCH, true)
+    val hasSmartPower = props.containsKey(DeviceSettingsApi.P_PING_IP_OFF) ||
+        props.containsKey(DeviceSettingsApi.P_PHONE_MAC_LIST)
+    val hasStorage = props.containsKey(DeviceSettingsApi.P_SD_STORAGE) ||
+        props.containsKey(DeviceSettingsApi.P_SD_FORMAT_STATE)
     val pingIp = props.boolProp(DeviceSettingsApi.P_PING_IP_OFF, false)
     val cruiseOn = props.boolProp(DeviceSettingsApi.P_PTZ_CRUISE_SWITCH, false)
     Column(
@@ -476,9 +469,6 @@ private fun MainSettingsContent(
                 modifier = Modifier.size(22.dp),
             )
         }
-        DividerLine()
-        ArrowRow(title = "管理共享设备", summary = null, onClick = { onOpen(SettingsPage.Share) })
-
         SectionHeader("功能设置")
         Column(modifier = Modifier.fillMaxWidth().background(CC.cardBg)) {
             SwitchRow(
@@ -510,13 +500,15 @@ private fun MainSettingsContent(
                 onClick = { onOpen(SettingsPage.SleepTime) },
             )
             DividerLine()
-            ArrowRow(
-                title = "智能开关机",
-                summary = if (pingIp) "已开启" else "未开启",
-                summaryGray = !pingIp,
-                onClick = { onOpen(SettingsPage.SmartPower) },
-            )
-            DividerLine()
+            if (hasSmartPower) {
+                ArrowRow(
+                    title = "智能开关机",
+                    summary = if (pingIp) "已开启" else "未开启",
+                    summaryGray = !pingIp,
+                    onClick = { onOpen(SettingsPage.SmartPower) },
+                )
+                DividerLine()
+            }
             ArrowRow(title = "智能看护设置", summary = null, onClick = { onOpen(SettingsPage.Care) })
             DividerLine()
             SwitchRow(
@@ -533,55 +525,20 @@ private fun MainSettingsContent(
                 },
             )
             DividerLine()
-            ArrowRow(
-                title = "消息通知",
-                summary = if (notifyEnabled) "已开启" else "未开启",
-                onClick = { onOpen(SettingsPage.Notify) },
-            )
-            DividerLine()
             ArrowRow(title = "画面、夜视及声音", summary = null, onClick = { onOpen(SettingsPage.Sound) })
             DividerLine()
-            ArrowRow(title = "存储", summary = null, onClick = { onOpen(SettingsPage.Storage) })
+            if (hasStorage) {
+                ArrowRow(title = "存储", summary = null, onClick = { onOpen(SettingsPage.Storage) })
+            }
         }
 
         Gap(10.dp)
         Column(modifier = Modifier.fillMaxWidth().background(CC.cardBg)) {
-            ArrowRow(
-                title = "云录像设置",
-                summary = "未开通",
-                summaryGray = true,
-                onClick = { onOpen(SettingsPage.Cloud) },
-            )
-        }
-
-        Gap(10.dp)
-        Column(modifier = Modifier.fillMaxWidth().background(CC.cardBg)) {
-            ArrowRow(
-                title = "固件更新",
-                summary = "已是最新版本",
-                summaryGray = true,
-                onClick = { onOpen(SettingsPage.Ota) },
-            )
-            DividerLine()
             ArrowRow(
                 title = "设备分组",
                 summary = deviceGroup?.name ?: "未分组",
                 onClick = { onOpen(SettingsPage.Group) },
             )
-            DividerLine()
-            ArrowRow(title = "重新配网", summary = null, onClick = { onOpen(SettingsPage.Net) })
-        }
-
-        Gap(10.dp)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(CC.cardBg)
-                .clickable(onClick = onRemove)
-                .padding(vertical = 15.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(text = "移除设备", fontSize = 15.sp, color = OfficialCallRed)
         }
     }
 }
@@ -657,93 +614,36 @@ private fun DeviceInfoPage(
             )
         }
         DividerLine()
-        Gap(12.dp)
-    }
-}
-
-@Composable
-private fun SharePage() {
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(listOf(CC.teal.copy(alpha = 0.10f), CC.cardBg)),
-                )
-                .padding(horizontal = 18.dp, vertical = 18.dp),
-        ) {
-            Text("分享给家人", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF2994A))
-            Spacer(Modifier.height(4.dp))
-            Text("一起守护家", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = CC.teal)
-            Spacer(Modifier.height(8.dp))
-            Text("无需重复绑定，一起查看更安心", fontSize = 12.sp, color = CC.textSecondary)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TagChip("实时查看设备")
-                TagChip("接收告警消息")
-            }
-        }
-        SectionHeader("邀请方式")
-        Column(modifier = Modifier.fillMaxWidth().background(CC.cardBg)) {
+        val firmware = firmwareVersion(info, device)
+        if (firmware.isNotBlank()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(CC.cardBg)
+                    .padding(horizontal = 16.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier.size(34.dp).clip(CircleShape).background(CC.teal),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(OfficialIcons.Plus, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("二维码邀请", fontSize = 15.sp, color = CC.textPrimary)
-                    Text("使用【360智慧生活】扫码接受分享", fontSize = 11.sp, color = CC.textSecondary)
-                }
+                Text("固件版本", fontSize = 15.sp, color = CC.textPrimary, modifier = Modifier.weight(1f))
+                Text(firmware, fontSize = 14.sp, color = CC.textSecondary)
             }
             DividerLine()
+        }
+        val model = info?.strProp("product_name")?.takeIf { it.isNotBlank() }
+        if (model != null) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(CC.cardBg)
+                    .padding(horizontal = 16.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier.size(34.dp).clip(CircleShape).background(CC.teal),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(OfficialIcons.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("手机号邀请", fontSize = 15.sp, color = CC.textPrimary)
-                    Text("输入对方 360 账号手机号发送邀请", fontSize = 11.sp, color = CC.textSecondary)
-                }
+                Text("产品型号", fontSize = 15.sp, color = CC.textPrimary, modifier = Modifier.weight(1f))
+                Text(model, fontSize = 14.sp, color = CC.textSecondary)
             }
+            DividerLine()
         }
-        SectionHeader("已经共享的家人")
-        Column(
-            modifier = Modifier.fillMaxWidth().background(CC.cardBg).padding(horizontal = 16.dp, vertical = 18.dp),
-        ) {
-            Text(
-                "当前账号下暂无共享成员（共享邀请与成员管理需在官方 App 中操作）",
-                fontSize = 13.sp,
-                color = CC.textSecondary,
-                lineHeight = 20.sp,
-            )
-        }
+        Gap(12.dp)
     }
-}
-
-@Composable
-private fun TagChip(text: String) {
-    Text(
-        text = "✓ $text",
-        fontSize = 11.sp,
-        color = CC.tealDark,
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(CC.chipBg)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    )
 }
 
 /** 定时休眠时间段 / 智能看护时间段编辑页（开始、结束 + 周几多选，右上角保存）。 */
@@ -837,73 +737,91 @@ private fun TimeRangeScreen(
 
 @Composable
 private fun SmartPowerPage(
+    hasPing: Boolean,
+    hasMacList: Boolean,
     enabled: Boolean,
-    prefs: SharedPreferences,
+    macs: List<String>,
     onToggle: (Boolean) -> Unit,
+    onMacsChange: (List<String>) -> Unit,
 ) {
-    var mac by remember { mutableStateOf(prefs.getString("phone_mac", "").orEmpty()) }
+    val savedMac = macs.firstOrNull().orEmpty()
+    var mac by remember(savedMac) { mutableStateOf(savedMac) }
+    val macEmpty = mac.isBlank()
+    val macValid = mac.isEmpty() || PHONE_MAC_REGEX.matches(mac)
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Column(modifier = Modifier.fillMaxWidth().background(CC.cardBg)) {
-            SwitchRow(
-                title = "主人在家时关机",
-                desc = "摄像机与手机连接同一WIFI时,认为主人在家",
-                checked = enabled,
-                onCheckedChange = onToggle,
+        if (hasPing) {
+            Column(modifier = Modifier.fillMaxWidth().background(CC.cardBg)) {
+                SwitchRow(
+                    title = "主人在家时关机",
+                    desc = "摄像机与手机连接同一 WIFI 时，认为主人在家",
+                    checked = enabled,
+                    onCheckedChange = onToggle,
+                )
+            }
+        }
+        if (hasMacList) {
+            Gap(10.dp)
+            SectionHeader("手机MAC地址")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(CC.cardBg)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = mac,
+                    onValueChange = { raw ->
+                        // 自动补冒号并限制大写，只保留 0-9A-F
+                        val hex = raw.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }.take(12)
+                        val formatted = hex.chunked(2).joinToString(":")
+                        mac = formatted
+                        if (formatted.isEmpty()) {
+                            if (savedMac.isNotEmpty()) onMacsChange(emptyList())
+                        } else if (PHONE_MAC_REGEX.matches(formatted) && formatted != savedMac) {
+                            onMacsChange(listOf(formatted))
+                        }
+                    },
+                    singleLine = true,
+                    placeholder = { Text("输入手机MAC地址", fontSize = 14.sp, color = CC.textHint) },
+                    shape = RoundedCornerShape(8.dp),
+                    isError = !macValid,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CC.teal,
+                        unfocusedBorderColor = Color.Transparent,
+                        cursorColor = CC.teal,
+                        focusedTextColor = CC.textPrimary,
+                        unfocusedTextColor = CC.textPrimary,
+                    ),
+                    trailingIcon = {
+                        if (mac.isNotEmpty()) {
+                            Icon(
+                                imageVector = OfficialIcons.Close,
+                                contentDescription = "清除",
+                                tint = CC.textSecondary,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .clickable { mac = ""; onMacsChange(emptyList()) },
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (!macEmpty && !macValid) "MAC 地址格式应为 AA:BB:CC:DD:EE:FF"
+                else "手机【设置】-【关于手机】-【状态信息】【WLAN MAC地址】中长按复制，输入完整后自动保存到设备",
+                fontSize = 12.sp,
+                color = if (!macEmpty && !macValid) OfficialCallRed else CC.textSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
-        Gap(10.dp)
-        SectionHeader("手机MAC地址")
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(CC.cardBg)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = mac,
-                onValueChange = {
-                    mac = it.take(24)
-                    prefs.edit { putString("phone_mac", mac) }
-                },
-                singleLine = true,
-                placeholder = { Text("输入手机MAC地址", fontSize = 14.sp, color = CC.textHint) },
-                shape = RoundedCornerShape(8.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = CC.teal,
-                    unfocusedBorderColor = Color.Transparent,
-                    cursorColor = CC.teal,
-                    focusedTextColor = CC.textPrimary,
-                    unfocusedTextColor = CC.textPrimary,
-                ),
-                trailingIcon = {
-                    if (mac.isNotEmpty()) {
-                        Icon(
-                            imageVector = OfficialIcons.Close,
-                            contentDescription = "清除",
-                            tint = CC.textSecondary,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    mac = ""
-                                    prefs.edit { putString("phone_mac", "") }
-                                },
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "手机【设置】-【关于手机】-【状态信息】【WLAN MAC地址】中长按复制",
-            fontSize = 12.sp,
-            color = CC.textSecondary,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
     }
 }
+
+private val PHONE_MAC_REGEX = Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
 
 @Composable
 private fun CarePage(
@@ -912,12 +830,22 @@ private fun CarePage(
     onToggle: (String, Boolean) -> Unit,
     onOpenTime: () -> Unit,
     onOpenSensitivity: () -> Unit,
+    onOpenCrySensitivity: () -> Unit,
 ) {
     val detection = props.boolProp(DeviceSettingsApi.P_DETECTION_SWITCH, true)
     val cry = props.boolProp(DeviceSettingsApi.P_CRY_SWITCH, true)
     val decibel = props.boolProp(DeviceSettingsApi.P_DECIBEL_SWITCH, true)
     val sens = props.intProp(DeviceSettingsApi.P_DETECT_SENSITIVITY, 1)
+    val crySens = props.intProp(DeviceSettingsApi.P_CRY_SENSITIVITY, 1)
+    // 以下属性部分固件不上报：仅当设备返回了对应属性时才展示开关，避免点了必然失败
+    val hasFace = props.containsKey(DeviceSettingsApi.P_FACE_RECON)
+    val hasOutline = props.containsKey(DeviceSettingsApi.P_HUMAN_OUTLINE)
+    val hasHumanoid = props.containsKey(DeviceSettingsApi.P_HUMANOID_FILTER)
+    val hasPtzTrack = props.containsKey(DeviceSettingsApi.P_PTZ_TRACKING)
+    val hasCrySens = props.containsKey(DeviceSettingsApi.P_CRY_SENSITIVITY)
+    val hasDecibelTrack = props.containsKey(DeviceSettingsApi.P_DECIBEL_TRACKING)
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        SectionHeader("智能看护")
         Column(modifier = Modifier.fillMaxWidth().background(CC.cardBg)) {
             SwitchRow(
                 title = "智能看护",
@@ -933,12 +861,49 @@ private fun CarePage(
             )
             DividerLine()
             ArrowRow(
-                title = "灵敏度设置",
+                title = "侦测灵敏度",
                 summary = sensitivityLabel(sens),
                 onClick = onOpenSensitivity,
             )
+            if (hasOutline) {
+                DividerLine()
+                SwitchRow(
+                    title = "人形画框标识",
+                    desc = "在画面中标记识别到的人形",
+                    checked = props.boolProp(DeviceSettingsApi.P_HUMAN_OUTLINE, false),
+                    onCheckedChange = { onToggle(DeviceSettingsApi.P_HUMAN_OUTLINE, it) },
+                )
+            }
+            if (hasHumanoid) {
+                DividerLine()
+                SwitchRow(
+                    title = "人形过滤",
+                    desc = "仅在检测到人形时触发告警",
+                    checked = props.boolProp(DeviceSettingsApi.P_HUMANOID_FILTER, false),
+                    onCheckedChange = { onToggle(DeviceSettingsApi.P_HUMANOID_FILTER, it) },
+                )
+            }
+            if (hasFace) {
+                DividerLine()
+                SwitchRow(
+                    title = "AI人脸识别",
+                    desc = "识别人脸并区分家人与陌生人",
+                    checked = props.boolProp(DeviceSettingsApi.P_FACE_RECON, false),
+                    onCheckedChange = { onToggle(DeviceSettingsApi.P_FACE_RECON, it) },
+                )
+            }
+            if (hasPtzTrack) {
+                DividerLine()
+                SwitchRow(
+                    title = "自动追踪",
+                    desc = "检测到画面中物体移动时自动转动云台，保持移动区域在画面中心",
+                    checked = props.boolProp(DeviceSettingsApi.P_PTZ_TRACKING, false),
+                    onCheckedChange = { onToggle(DeviceSettingsApi.P_PTZ_TRACKING, it) },
+                )
+            }
         }
         Gap(10.dp)
+        SectionHeader("哭声与异响侦测")
         Column(modifier = Modifier.fillMaxWidth().background(CC.cardBg)) {
             SwitchRow(
                 title = "哭声侦测开关",
@@ -946,26 +911,46 @@ private fun CarePage(
                 checked = cry,
                 onCheckedChange = { onToggle(DeviceSettingsApi.P_CRY_SWITCH, it) },
             )
+            if (hasCrySens) {
+                DividerLine()
+                ArrowRow(
+                    title = "哭声侦测灵敏度",
+                    summary = sensitivityLabel(crySens),
+                    onClick = onOpenCrySensitivity,
+                )
+            }
             DividerLine()
             SwitchRow(
-                title = "哭声异响侦测",
-                desc = "监测到哭声、较大声响时录制视频",
+                title = "异响侦测开关",
+                desc = "监测到较大声响时录制视频",
                 checked = decibel,
                 onCheckedChange = { onToggle(DeviceSettingsApi.P_DECIBEL_SWITCH, it) },
             )
+            if (hasDecibelTrack) {
+                DividerLine()
+                SwitchRow(
+                    title = "异响智能追踪",
+                    desc = "检测到异响时云台机左右巡视，抓取异常画面",
+                    checked = props.boolProp(DeviceSettingsApi.P_DECIBEL_TRACKING, false),
+                    onCheckedChange = { onToggle(DeviceSettingsApi.P_DECIBEL_TRACKING, it) },
+                )
+            }
         }
     }
 }
 
 private fun sensitivityLabel(v: Int): String = when (v) {
-    0 -> "近"
-    2 -> "远"
-    else -> "中"
+    0 -> "低灵敏度"
+    2 -> "高灵敏度"
+    else -> "中灵敏度"
 }
 
 @Composable
-private fun SensitivityPage(current: Int, onPick: (Int) -> Unit) {
-    val options = listOf(0 to "近", 1 to "中", 2 to "远")
+private fun OptionPage(
+    options: List<Pair<Int, String>>,
+    current: Int,
+    onPick: (Int) -> Unit,
+) {
     Column(modifier = Modifier.fillMaxSize().background(CC.cardBg)) {
         options.forEachIndexed { idx, (value, label) ->
             Row(
@@ -991,86 +976,37 @@ private fun SensitivityPage(current: Int, onPick: (Int) -> Unit) {
 }
 
 @Composable
-private fun NotifyPage(
-    enabled: Boolean,
-    prefs: SharedPreferences,
-    onEnabledChange: (Boolean) -> Unit,
-) {
-    val items = listOf(
-        "motion" to "画面变化",
-        "person" to "有人出现",
-        "sound" to "较大声响",
-        "cry" to "儿童哭叫",
-    )
-    var checks by remember {
-        mutableStateOf(items.associate { it.first to prefs.getBoolean("notify_${it.first}", true) })
-    }
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Column(modifier = Modifier.fillMaxWidth().background(CC.cardBg)) {
-            SwitchRow(
-                title = "事件通知",
-                desc = "开启后，根据下方设置发送事件通知。开启或关闭均不影响录像",
-                checked = enabled,
-                onCheckedChange = onEnabledChange,
-            )
-            items.forEach { (key, label) ->
-                DividerLine()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val next = !(checks[key] ?: true)
-                            checks = checks + (key to next)
-                            prefs.edit { putBoolean("notify_$key", next) }
-                        }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(label, fontSize = 15.sp, color = CC.textPrimary, modifier = Modifier.weight(1f))
-                    if (checks[key] == true) {
-                        Box(
-                            modifier = Modifier.size(20.dp).clip(CircleShape).background(CC.teal),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(OfficialIcons.Check, contentDescription = "已开启", tint = Color.White, modifier = Modifier.size(14.dp))
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .border(1.5.dp, CC.divider, CircleShape),
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "通知偏好保存在本机（360Cam 暂未接入系统推送）",
-            fontSize = 11.sp,
-            color = CC.textSecondary,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-    }
-}
-
-@Composable
 private fun SoundPage(
     props: JsonObject,
     onToggle: (String, Boolean) -> Unit,
     onVolumeChange: (Int) -> Unit,
     onOpenInstall: () -> Unit,
+    onOpenNightVision: () -> Unit,
+    onOpenClarity: () -> Unit,
 ) {
     val imageFlip = props.intProp(DeviceSettingsApi.P_IMAGE_FLIP, 0)
+    val nightvision = props.intProp(DeviceSettingsApi.P_NIGHTVISION, 2)
+    val clarity = props.intProp(DeviceSettingsApi.P_CLARITY_MODE, 2)
     var volume by remember(props) { mutableIntStateOf(props.intProp(DeviceSettingsApi.P_VOLUME, 50).coerceIn(0, 100)) }
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         SectionHeader("画面")
         Column(modifier = Modifier.fillMaxWidth().background(CC.cardBg)) {
             ArrowRow(
                 title = "安装方向",
-                summary = if (imageFlip == 3) "倒置安装" else "正向安装",
+                summary = imageFlipLabel(imageFlip),
                 onClick = onOpenInstall,
+            )
+            DividerLine()
+            ArrowRow(
+                title = "夜视模式",
+                summary = nightvisionLabel(nightvision),
+                onClick = onOpenNightVision,
+            )
+            DividerLine()
+            ArrowRow(
+                title = "清晰度",
+                summary = clarityLabel(clarity),
+                onClick = onOpenClarity,
             )
         }
         Gap(10.dp)
@@ -1092,7 +1028,7 @@ private fun SoundPage(
                         ),
                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     )
-                    Icon(OfficialIcons.Volume, contentDescription = null, tint = CC.textSecondary, modifier = Modifier.size(20.dp))
+                    Icon(OfficialIcons.Volume, contentDescription = null, tint = CC.textSecondary, modifier = Modifier.size(18.dp))
                 }
             }
             DividerLine()
@@ -1119,9 +1055,33 @@ private fun SoundPage(
                 checked = props.boolProp(DeviceSettingsApi.P_VOICE_UPGRADE, false),
                 onCheckedChange = { onToggle(DeviceSettingsApi.P_VOICE_UPGRADE, it) },
             )
+            DividerLine()
+            SwitchRow(
+                title = "无声录制",
+                desc = "关闭录像中的声音，对卡录像、云录像和事件录像生效",
+                checked = props.boolProp(DeviceSettingsApi.P_MUTE_RECORD, false),
+                onCheckedChange = { onToggle(DeviceSettingsApi.P_MUTE_RECORD, it) },
+            )
         }
     }
 }
+
+private fun imageFlipLabel(v: Int): String = when (v) {
+    1 -> "水平翻转"
+    2 -> "垂直翻转"
+    3 -> "倒置安装"
+    else -> "正向安装"
+}
+
+private fun nightvisionLabel(v: Int): String = when (v) {
+    0 -> "关"
+    1 -> "开"
+    else -> "自动"
+}
+
+private fun clarityLabel(v: Int): String = listOf(
+    "流畅", "高清", "超清", "超高清", "自适应", "2.5K高清", "3K高清", "3.5K高清", "4K极清",
+).getOrElse(v) { "超清" }
 
 @Composable
 private fun InstallPage(current: Int, onPick: (Int) -> Unit) {
@@ -1178,13 +1138,16 @@ private fun InstallPage(current: Int, onPick: (Int) -> Unit) {
 }
 
 @Composable
-private fun StoragePage(props: JsonObject, onFormat: () -> Unit) {
+private fun StoragePage(props: JsonObject, onTip: () -> Unit, onFormat: () -> Unit) {
     var confirmFormat by remember { mutableStateOf(false) }
     val (total, _, free) = DeviceSettingsApi.parseSdStorage(props.strProp(DeviceSettingsApi.P_SD_STORAGE))
+    val hasStorage = total > 0L
     val formatState = props.intProp(DeviceSettingsApi.P_SD_FORMAT_STATE, 0)
-    val statusText = when (formatState) {
-        1 -> "正在格式化"
-        2 -> "格式化异常"
+    val hasFormatState = props.containsKey(DeviceSettingsApi.P_SD_FORMAT_STATE)
+    val statusText = when {
+        !hasFormatState -> null
+        formatState == 1 -> "正在格式化"
+        formatState == 2 -> "格式化异常"
         else -> "正常"
     }
     Column(
@@ -1205,18 +1168,23 @@ private fun StoragePage(props: JsonObject, onFormat: () -> Unit) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("剩余空间", fontSize = 12.sp, color = Color(0xE6FFFFFF))
                 Spacer(Modifier.height(4.dp))
-                Text(DeviceSettingsApi.formatBytes(free), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(if (hasStorage) DeviceSettingsApi.formatBytes(free) else "--", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Spacer(Modifier.height(6.dp))
-                Text(DeviceSettingsApi.formatBytes(total), fontSize = 11.sp, color = Color(0xB3FFFFFF))
+                Text(if (hasStorage) DeviceSettingsApi.formatBytes(total) else "未上报", fontSize = 11.sp, color = Color(0xB3FFFFFF))
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text("存储卡状态：$statusText", fontSize = 13.sp, color = CC.textPrimary)
+        Text(
+            if (statusText != null) "存储卡状态：$statusText" else "摄像机尚未上报存储卡容量信息",
+            fontSize = 13.sp,
+            color = if (statusText != null) CC.textPrimary else CC.textSecondary,
+        )
         Spacer(Modifier.height(18.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(CC.cardBg)
+                .clickable(onClick = onTip)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1229,8 +1197,18 @@ private fun StoragePage(props: JsonObject, onFormat: () -> Unit) {
             Icon(OfficialIcons.ChevronRight, contentDescription = null, tint = CC.textSecondary, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.height(34.dp))
-        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 48.dp)) {
-            PillButton("格式化存储卡", filled = true, modifier = Modifier.fillMaxWidth()) { confirmFormat = true }
+        if (hasStorage) {
+            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 48.dp)) {
+                PillButton("格式化存储卡", filled = true, modifier = Modifier.fillMaxWidth()) { confirmFormat = true }
+            }
+        } else {
+            Text(
+                "未检测到存储卡，或设备未上报存储信息，存储卡相关操作暂不可用",
+                fontSize = 12.sp,
+                color = CC.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 32.dp),
+            )
         }
     }
     if (confirmFormat) {
@@ -1260,84 +1238,10 @@ private fun StoragePage(props: JsonObject, onFormat: () -> Unit) {
     }
 }
 
-@Composable
-private fun CloudPage() {
-    Column(
-        modifier = Modifier.fillMaxSize().background(CC.cardBg).padding(28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(48.dp))
-        Box(
-            modifier = Modifier.size(96.dp).clip(CircleShape).background(CC.teal.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(OfficialIcons.Cloud, contentDescription = null, tint = CC.teal, modifier = Modifier.size(48.dp))
-        }
-        Spacer(Modifier.height(20.dp))
-        Text("云录像未开通", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CC.textPrimary)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "开通云录像后，告警录像将自动保存到云端（近 7 天），随时随地回看。\n云录像套餐需在官方 App 中开通。",
-            fontSize = 13.sp,
-            color = CC.textSecondary,
-            textAlign = TextAlign.Center,
-            lineHeight = 21.sp,
-        )
-    }
-}
-
-@Composable
-private fun OtaPage(info: JsonObject?, device: CameraDevice) {
-    var checking by remember { mutableStateOf(false) }
-    val ctx = LocalContext.current
-    val version = ((info?.get("device_info") as? JsonObject)?.strProp("ota_current_version"))
+/** 固件版本：优先取设备信息中的 ota_current_version，其次取设备列表缓存的版本号。 */
+private fun firmwareVersion(info: JsonObject?, device: CameraDevice): String =
+    ((info?.get("device_info") as? JsonObject)?.strProp("ota_current_version"))
         ?: device.firmwareVersion.orEmpty()
-    val model = info?.strProp("product_name")?.takeIf { it.isNotBlank() } ?: device.model.orEmpty()
-    Column(
-        modifier = Modifier.fillMaxSize().background(CC.cardBg).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(40.dp))
-        Box(
-            modifier = Modifier.size(130.dp).clip(CircleShape).background(CC.teal.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(OfficialIcons.Video, contentDescription = null, tint = CC.teal, modifier = Modifier.size(62.dp))
-        }
-        Spacer(Modifier.height(22.dp))
-        Text("已是最新版本", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = CC.textPrimary)
-        Spacer(Modifier.height(8.dp))
-        if (version.isNotBlank()) {
-            Text("当前版本：$version", fontSize = 12.sp, color = CC.textSecondary)
-        }
-        if (model.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(model, fontSize = 12.sp, color = CC.textSecondary)
-        }
-        Spacer(Modifier.weight(1f))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .border(1.dp, CC.teal, RoundedCornerShape(22.dp))
-                .clickable(enabled = !checking) {
-                    if (checking) return@clickable
-                    checking = true
-                    Toast.makeText(ctx, "正在检查更新…", Toast.LENGTH_SHORT).show()
-                    // 固件检查由设备端 OTA 通道完成，这里保持与官方一致的「已是最新版本」提示
-                    Handler(Looper.getMainLooper()).postDelayed({
-                        checking = false
-                        Toast.makeText(ctx, "已是最新版本", Toast.LENGTH_SHORT).show()
-                    }, 900)
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(if (checking) "检查中…" else "检查更新", fontSize = 15.sp, color = CC.teal)
-        }
-        Spacer(Modifier.height(18.dp))
-    }
-}
 
 @Composable
 private fun GroupPage(
@@ -1444,50 +1348,6 @@ private fun GroupPage(
                 DialogTextButton("取消") { showCreate = false }
             },
         )
-    }
-}
-
-@Composable
-private fun NetConfigPage(toast: (String) -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().background(CC.cardBg).padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(46.dp))
-        Box(
-            modifier = Modifier.size(180.dp).clip(CircleShape).background(CC.chipBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(OfficialIcons.Video, contentDescription = null, tint = CC.teal, modifier = Modifier.size(84.dp))
-        }
-        Spacer(Modifier.height(48.dp))
-        Text("请接通电源，查看摄像机是否", fontSize = 16.sp, color = CC.textPrimary)
-        Spacer(Modifier.height(10.dp))
-        Text("绿灯闪烁", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = CC.teal)
-        Spacer(Modifier.weight(1f))
-        Text(
-            "绿灯没有闪烁?",
-            fontSize = 13.sp,
-            color = CC.teal,
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .clickable { toast("请检查电源与网络连接后重试") }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        )
-        Spacer(Modifier.height(10.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 16.dp)
-                .height(46.dp)
-                .clip(RoundedCornerShape(23.dp))
-                .background(CC.teal)
-                .clickable { toast("重新配网需要在官方 App 中完成（蓝牙/热点配网）") },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("绿灯已经闪烁，开始连接", fontSize = 15.sp, color = Color.White)
-        }
     }
 }
 

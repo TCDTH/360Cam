@@ -27,7 +27,6 @@ object DeviceSettingsApi {
     // ---- 属性 identifier（对齐 get_dsl 物模型 Attributes） ----
     const val P_SWITCH = "Switch"
     const val P_TIME_OFF = "TimeOff"
-    const val P_PING_IP_OFF = "PingIPOffSwitch"
     const val P_PTZ_CRUISE_SWITCH = "PtzCruiseSwitch"
     const val P_DETECTION_SWITCH = "DetectionSwitch"
     const val P_DETECT_TIMER = "DetecTimerSetting"
@@ -42,6 +41,20 @@ object DeviceSettingsApi {
     const val P_VOICE_UPGRADE = "IpcVoiceUpgrade"
     const val P_SD_STORAGE = "SdStorage"
     const val P_SD_FORMAT_STATE = "SdFormatState"
+    const val P_NIGHTVISION = "Nightvision"
+    const val P_CLARITY_MODE = "ClarityMode"
+    const val P_MUTE_RECORD = "IpcMuteRecord"
+    const val P_HUMAN_OUTLINE = "HumanOutline"
+
+    // ---- 可选属性：部分固件不上报这些属性，仅当 get_property 返回了对应字段时才展示入口 ----
+    const val P_PING_IP_OFF = "PingIPOffSwitch"
+    const val P_PHONE_MAC_LIST = "PhoneMacInfoList"
+    const val P_WDR_SWITCH = "IpcWDRSwitch"
+    const val P_HUMANOID_FILTER = "HumanoidFilter"
+    const val P_FACE_RECON = "AiFaceReconSwitch"
+    const val P_PTZ_TRACKING = "PtzMotionTracking"
+    const val P_DECIBEL_TRACKING = "DecibelMotionTracking"
+    const val P_CRY_SENSITIVITY = "CryDetectSensitivity"
 
     // ---- 物模型服务 ----
     const val SVC_CRUISE = "PtzCruise"
@@ -138,6 +151,27 @@ object DeviceSettingsApi {
             IotGroup(id, name, count)
         }
     }
+
+    /** 解析 PhoneMacInfoList：[{"ip":"","mac":"aa:bb:cc:dd:ee:ff","phone_mode":"","qid":""}]。 */
+    fun parsePhoneMacList(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val arr = runCatching { Json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return emptyList()
+        return arr.mapNotNull { el ->
+            ((el as? JsonObject)?.get("mac") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        }
+    }
+
+    /** 构造 PhoneMacInfoList（最多 5 个）。 */
+    fun buildPhoneMacList(macs: List<String>): String = JsonArray(
+        macs.take(5).map { mac ->
+            buildJsonObject {
+                put("ip", "")
+                put("mac", mac)
+                put("phone_mode", "")
+                put("qid", "")
+            }
+        },
+    ).toString()
 
     /** 解析 SdStorage："总容量,已使用,剩余"（字节），缺省返回 0,0,0。 */
     fun parseSdStorage(raw: String?): Triple<Long, Long, Long> {

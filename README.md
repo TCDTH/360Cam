@@ -2,7 +2,7 @@
 
 用 Jetpack Compose + COUI 实现的第三方 360 摄像机客户端（包名 `com.clearcam.app`），只保留查看自己的摄像机所需的功能：登录、设备列表、实时预览、云录像、卡录像、事件、语音对讲、常看位置（云台收藏）与护眼模式，不含广告、会员弹窗、商城与推荐流。
 
-> 当前版本：**v1.8.7**（versionCode 80），目标 ABI `arm64-v8a`。
+> 当前版本：**v1.8.8**（versionCode 81），目标 ABI `arm64-v8a`。
 
 ## 下载
 
@@ -10,6 +10,7 @@
 
 | 版本 | 安装包 | 大小 | SHA-256 |
 | --- | --- | --- | --- |
+| v1.8.8 | [360Cam-v1.8.8.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8.8/360Cam-v1.8.8.apk) | 25.5 MB | `0374d0904dd408380c0f9c34493c0cc5e8b9e87375c7820c79a0677c85a3abee` |
 | v1.8.7 | [360Cam-v1.8.7.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8.7/360Cam-v1.8.7.apk) | 25.5 MB | `169c10dd2a5afbb86c66b08f52d371065b7e415e3942535983d1a69b9afdbbb5` |
 | v1.8 | [360Cam-v1.8.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8/360Cam-v1.8.apk) | 25.5 MB | `f9b9b43f74735059f39faaa14d75982dd12daba3704820853bd6aa864a2201c8` |
 
@@ -45,6 +46,7 @@
 - **事件（云录像）**：按天分页拉取云端事件，换预签名 URL 交系统播放器播放
 - **语音对讲**：`QHVCRTCClient` 双向 RTC 对讲
 - **常看位置**：云台收藏点位的加载、调用与预加载
+- **设备设置**：设备信息（名称 / 设备 ID / 固件版本 / 型号）、摄像机开关、定时休眠与时间段、智能看护（开关 / 时间段 / 灵敏度 / 人形画框标识 / 哭声与异响侦测）、定时巡航、画面与声音（安装方向 / 夜视模式 / 清晰度 / 无声录制 / 提示音 / 音量）、设备分组；所有条目均按设备物模型实际上报的能力显示，不支持的功能不出现
 - **设置 / 我的**：护眼模式（低亮度暖纸底色，覆盖全部界面与系统弹窗）、账号管理与关于
 
 ## 构建流程（自备闭源依赖后）
@@ -64,7 +66,7 @@ zipalign -p -f 4 app/build/outputs/apk/release/withrtc.apk app/build/outputs/apk
 
 # 3) 签名（示例使用本机 debug keystore）
 apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --key-pass pass:android \
-  --ks-key-alias androiddebugkey --out 360Cam-v1.8.7.apk app/build/outputs/apk/release/aligned.apk
+  --ks-key-alias androiddebugkey --out 360Cam-v1.8.8.apk app/build/outputs/apk/release/aligned.apk
 ```
 
 - debug APK 不含 `rtc_extra.dex`，无法测试对讲；

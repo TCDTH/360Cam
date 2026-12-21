@@ -165,7 +165,7 @@ fun AboutScreen(
                     HorizontalDivider(Modifier.padding(vertical = 10.dp))
                     FeatureLine("语音对讲", "通话模式全双工对讲，点击中央电话键开始/挂断")
                     HorizontalDivider(Modifier.padding(vertical = 10.dp))
-                    FeatureLine("设备设置", "云台校准、常看位置、休眠巡航、画面与通知等设置")
+                    FeatureLine("设备设置", "休眠与巡航开关、智能看护灵敏度、夜视与清晰度、提示音与音量等设置")
                 }
             }
 
