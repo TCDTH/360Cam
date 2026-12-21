@@ -1,7 +1,10 @@
 package com.clearcam.app.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
+import android.provider.Settings
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.clearcam.app.data.api.DeviceSettingsApi
@@ -95,15 +98,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** 官方 H5 登录会带数美设备标识 smDeviceId，这里生成并持久化一个本机标识以减少风控触发。 */
     private fun stableSmDeviceId(): String {
         val app = getApplication<Application>()
-        val prefs = app.getSharedPreferences("login_pref", android.content.Context.MODE_PRIVATE)
+        val prefs = app.getSharedPreferences("login_pref", Context.MODE_PRIVATE)
         val cached = prefs.getString("sm_device_id", null)
         if (!cached.isNullOrBlank()) return cached
         val androidId = runCatching {
-            android.provider.Settings.Secure.getString(app.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+            Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID)
         }.getOrNull().orEmpty().filter { it.isLetterOrDigit() }
-        val rand = java.util.UUID.randomUUID().toString().replace("-", "")
+        val rand = UUID.randomUUID().toString().replace("-", "")
         val id = (androidId.padEnd(16, '0').take(16) + rand.take(16))
-        prefs.edit().putString("sm_device_id", id).apply()
+        prefs.edit { putString("sm_device_id", id) }
         return id
     }
 
@@ -301,7 +304,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         targetCache.clear()
         productKeyCache.clear()
         runCatching { GodSeesEngine.shutdown() }
-        super.onCleared()
     }
 
     private companion object {

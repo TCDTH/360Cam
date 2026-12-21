@@ -3,6 +3,7 @@ package com.clearcam.app.ui.components
 import android.annotation.SuppressLint
 import android.util.Log
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -156,29 +157,33 @@ fun NativeLivePlayer(
                 val p = QHVCPlayer(context)
                 player = p
                 playerState.value = p
-                installLivePlayerCallbacks(
+                installQhvcPlayerCallbacks(
                     player = p,
+                    tag = TAG,
                     displayProvider = { displayState.value },
-                    emit = { msg -> latestOnEvent(msg) },
+                    onPrepared = {
+                        latestOnEvent("evt ready")
+                        latestOnEvent("evt play")
+                    },
+                    onError = { what, extra1, extra2 ->
+                        latestOnEvent("evt error $what/$extra1/$extra2")
+                    },
+                    onInfo = { _, extra1, _ ->
+                        if (extra1 == IQHVCPlayer.INFO_DEVICE_RENDER_FIRST_FRAME ||
+                            extra1 == IQHVCPlayer.INFO_LIVE_PLAY_START
+                        ) {
+                            latestOnEvent("evt play")
+                        }
+                    },
                 )
                 // GodSees 帧回调（全局单钩子）：按 sid 过滤本会话，写进原生播放器。
-                var frameNo = 0
-                GodSees.setFrameDataHook { sid, type, ptr, len, pts, dts, flag, ctx ->
-                    val pl = playerState.value
-                    if (sid != s.sessionId || pl == null) {
-                        0
-                    } else {
-                        val rc = runCatching {
-                            pl.writeStream(pl.playerId, type, ptr, len, pts, dts, flag, ctx)
-                        }.getOrDefault(-1)
-                        frameNo++
-                        if (frameNo <= 3 || frameNo % 200 == 0) {
-                            Log.i(TAG, "writeStream #$frameNo type=$type len=$len pid=${pl.playerId} ctx=$ctx rc=$rc")
-                        }
-                        if (frameNo == 1) latestOnEvent("evt play")
-                        rc
-                    }
-                }
+                installFrameDataHook(
+                    tag = TAG,
+                    sid = s.sessionId,
+                    playerProvider = { playerState.value },
+                    logEvery = 200,
+                    onFirstFrame = { latestOnEvent("evt play") },
+                )
                 if (p.playerId != 0L) {
                     Log.i(TAG, "player ready pid=${p.playerId}")
                 }
@@ -288,62 +293,6 @@ fun NativeLivePlayer(
 }
 
 /**
- * 原生播放器回调（对齐卡录像已验证的 installPlayerCallbacks）：
- *  - onPrepared：清空 mPlayerSettings（3.1.6 libjplayer 新 getter 兼容）→ start()；
- *  - onInfo：INFO_DEVICE_RENDER_QUERY_SURFACE 时把 TexturePlayView 的 SurfaceTexture 交给 native 渲染层，
- *    首帧/起播时通知界面清除缓冲提示；H265 硬解路径打日志；
- *  - onError：上报给界面。
- */
-private fun installLivePlayerCallbacks(
-    player: QHVCPlayer,
-    displayProvider: () -> TexturePlayView?,
-    emit: (String) -> Unit,
-) {
-    var surfaceBound = false
-    player.setOnPreparedListener {
-        Log.i(TAG, "onPrepared")
-        runCatching {
-            val f = QHVCPlayer::class.java.getDeclaredField("mPlayerSettings")
-            f.isAccessible = true
-            f.set(player, null)
-        }.onFailure { Log.w(TAG, "clear mPlayerSettings failed: ${it.message}") }
-        val src = runCatching { player.start() }.getOrDefault(-1)
-        Log.i(TAG, "player.start rc=$src playerId=${player.playerId}")
-        emit("evt ready")
-        emit("evt play")
-    }
-    player.setOnErrorListener { what, extra1, extra2 ->
-        Log.w(TAG, "player error what=$what extra=$extra1/$extra2")
-        emit("evt error $what/$extra1/$extra2")
-        true
-    }
-    player.setOnInfoListener { what, extra1, extra2 ->
-        if (extra1 != IQHVCPlayer.INFO_DEVICE_RENDER_QUERY_SURFACE) {
-            Log.i(TAG, "player info $what $extra1 $extra2")
-        }
-        if (extra1 == IQHVCPlayer.INFO_DEVICE_RENDER_FIRST_FRAME ||
-            extra1 == IQHVCPlayer.INFO_LIVE_PLAY_START
-        ) {
-            emit("evt play")
-        }
-        if (what == IQHVCPlayer.INFO_PLAY_H265) {
-            Log.i(TAG, "H265 硬解路径 extra=$extra1/$extra2")
-        }
-        if (extra1 == IQHVCPlayer.INFO_DEVICE_RENDER_QUERY_SURFACE) {
-            val st = displayProvider()?.surfaceTexture
-            if (st != null) {
-                runCatching { player.setSurface("clearcam", st) }
-                    .onFailure { Log.w(TAG, "setSurface failed: ${it.message}") }
-                if (!surfaceBound) {
-                    surfaceBound = true
-                    Log.i(TAG, "QUERY_SURFACE -> setSurface bound, texture=$st")
-                }
-            }
-        }
-    }
-}
-
-/**
  * 原生视图手势识别（与 WebView 版协议一致）：
  *  - 单击：`gesture tap`（延后 doubleTapTimeout 确认不是双击再上报，用于唤出全屏悬浮按钮）
  *  - 双击：`gesture dbltap <xRatio> <yRatio>`
@@ -352,7 +301,7 @@ private fun installLivePlayerCallbacks(
  *  - 任何触摸按下：`gesture down`（仅用于刷新界面自动隐藏计时）
  */
 private class NativeLiveGestures(
-    private val view: android.view.View,
+    private val view: View,
     private val emit: (String) -> Unit,
 ) {
     private val density = view.resources.displayMetrics.density

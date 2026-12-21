@@ -59,6 +59,7 @@ import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.Scaffold
 import io.github.suqi8.coui.kmp.basic.Text
 import com.clearcam.app.ui.theme.CC
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -128,6 +129,7 @@ private fun MainShell(viewModel: AppViewModel, config: AppConfig) {
     var showAccount by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var settingsDevice by remember { mutableStateOf<CameraDevice?>(null) }
+    val loginTimeFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
@@ -154,7 +156,7 @@ private fun MainShell(viewModel: AppViewModel, config: AppConfig) {
     LaunchedEffect(deviceState) {
         if (deviceState !is UiState.Success) return@LaunchedEffect
         val warm = devices.firstOrNull { it.online } ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(200)
+        delay(200)
         runCatching { GodSeesEngine.ensureStarted(context) { _, _ -> } }
         viewModel.prepareCardRecord(warm.serial) {}
     }
@@ -170,8 +172,7 @@ private fun MainShell(viewModel: AppViewModel, config: AppConfig) {
                 Text(
                     if (config.session.isLoggedIn) {
                         "已登录 360 账号。\n登录时间: " +
-                            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-                                .format(Date(config.session.loginTime))
+                            loginTimeFmt.format(Date(config.session.loginTime))
                     } else {
                         "会话已失效，请退出登录后重新登录。"
                     },

@@ -1,6 +1,8 @@
 package com.clearcam.app.ui.screen
 
 import com.clearcam.app.ui.theme.CC
+import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -33,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +82,7 @@ fun EventsScreen(
     onRelogin: () -> Unit = {},
 ) {
     val dayFmt = remember { DateTimeFormatter.ofPattern("yyyyMMdd", Locale.US) }
+    val monthFmt = remember { DateTimeFormatter.ofPattern("MM-dd", Locale.US) }
     val days = remember { (0..6).map { LocalDate.now().minusDays(it.toLong()) } }
     var selectedDate by remember { mutableStateOf(days.first()) }
     var state by remember { mutableStateOf<EventsState>(EventsState.Loading) }
@@ -111,12 +115,12 @@ fun EventsScreen(
     var playingIndex by remember { mutableIntStateOf(-1) }
     var resolvedUrl by remember { mutableStateOf<String?>(null) }
     var playSeq by remember { mutableIntStateOf(0) }
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
 
     fun startPlay(list: List<EventItem>, index: Int) {
         val item = list.getOrNull(index) ?: return
         if (item.event.videoUrl.isBlank()) {
-            android.widget.Toast.makeText(context, "该事件没有可播放的录像", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "该事件没有可播放的录像", Toast.LENGTH_SHORT).show()
             return
         }
         val seq = playSeq + 1
@@ -130,9 +134,9 @@ fun EventsScreen(
                     onSuccess = { resolvedUrl = it },
                     onFailure = {
                         resolvedUrl = ""
-                        android.widget.Toast.makeText(
+                        Toast.makeText(
                             context, "解析播放地址失败：${it.message ?: "请重试"}",
-                            android.widget.Toast.LENGTH_LONG,
+                            Toast.LENGTH_LONG,
                         ).show()
                     },
                 )
@@ -182,9 +186,9 @@ fun EventsScreen(
         ) {
             days.forEach { day ->
                 val label = when (day) {
-                    LocalDate.now() -> "今天"
-                    LocalDate.now().minusDays(1) -> "昨天"
-                    else -> day.format(DateTimeFormatter.ofPattern("MM-dd", Locale.US))
+                    days.first() -> "今天"
+                    days.getOrNull(1) -> "昨天"
+                    else -> day.format(monthFmt)
                 }
                 val selected = day == selectedDate
                 Box(
@@ -320,7 +324,7 @@ private fun EventCard(item: EventItem, timeText: String, onClick: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 if (thumb != null) {
-                    androidx.compose.foundation.Image(
+                    Image(
                         bitmap = thumb,
                         contentDescription = "事件缩略图",
                         contentScale = ContentScale.Crop,

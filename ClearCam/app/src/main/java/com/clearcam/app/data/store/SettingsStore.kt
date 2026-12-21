@@ -2,6 +2,7 @@ package com.clearcam.app.data.store
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -64,12 +65,14 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun signOut() {
-        context.settingsDataStore.edit { prefs ->
-            prefs[Keys.COOKIE_Q] = ""
-            prefs[Keys.COOKIE_T] = ""
-            prefs[Keys.COOKIE_SID] = ""
-            prefs[Keys.COOKIE_RAW] = ""
-            prefs[Keys.CAPTURED_DEVICES] = ""
-        }
+        context.settingsDataStore.edit { prefs -> prefs.clearSession() }
+    }
+
+    private fun MutablePreferences.clearSession() {
+        this[Keys.COOKIE_Q] = ""
+        this[Keys.COOKIE_T] = ""
+        this[Keys.COOKIE_SID] = ""
+        this[Keys.COOKIE_RAW] = ""
+        this[Keys.CAPTURED_DEVICES] = ""
     }
 }

@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.createBitmap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -101,6 +103,7 @@ import com.clearcam.app.ui.components.TalkButton
 import com.clearcam.app.ui.components.canLoadThumbUrl
 import com.clearcam.app.ui.components.findActivity
 import com.clearcam.app.ui.components.rememberRemoteImage
+import com.clearcam.app.ui.theme.OfficialCallRed
 
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.Card
@@ -120,6 +123,9 @@ import kotlin.math.roundToInt
 
 /** 直播画面最大放大倍数 */
 private const val LIVE_MAX_ZOOM = 3f
+
+/** 详情页三个页签标题（顺序与 tab 下标一致：0=实时画面 1=云录像 2=卡录像）。 */
+private val DETAIL_TABS = listOf("实时画面", "云录像", "卡录像")
 
 /**
  * 设备详情页：对齐官方 3.1.6 实时画面。
@@ -234,7 +240,7 @@ fun DeviceDetailScreen(
             toast("画面尚未就绪，请稍后再试")
             return
         }
-        val bmp = Bitmap.createBitmap(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(bounds.width(), bounds.height())
         runCatching {
             PixelCopy.request(act.window, bounds, bmp, { result ->
                 if (result == PixelCopy.SUCCESS) {
@@ -692,8 +698,7 @@ fun DeviceDetailScreen(
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val tabs = listOf("实时画面", "云录像", "卡录像")
-                    tabs.forEachIndexed { index, label ->
+                    DETAIL_TABS.forEachIndexed { index, label ->
                         val selected = tab == index
                         Column(
                             modifier = Modifier
@@ -886,7 +891,7 @@ fun DeviceDetailScreen(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            androidx.compose.material3.CircularProgressIndicator(
+                            CircularProgressIndicator(
                                 color = CC.teal,
                                 strokeWidth = 2.5.dp,
                                 modifier = Modifier.size(20.dp),
@@ -915,7 +920,7 @@ fun DeviceDetailScreen(
                             Text(
                                 text = "删除",
                                 fontSize = 13.sp,
-                                color = Color(0xFFF0413E),
+                                color = OfficialCallRed,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .clickable { deletePtzFavorite(fp) }
@@ -1615,6 +1620,7 @@ private fun CloudReplayTab(
 ) {
     val context = LocalContext.current
     val dayFmt = remember { DateTimeFormatter.ofPattern("yyyyMMdd", Locale.US) }
+    val monthFmt = remember { DateTimeFormatter.ofPattern("MM-dd", Locale.US) }
     val days = remember { (0..6).map { LocalDate.now().minusDays(it.toLong()) } }
     var selectedDate by remember { mutableStateOf(days.first()) }
     var state by remember { mutableStateOf<UiState<List<CloudEvent>>>(UiState.Idle) }
@@ -1633,9 +1639,9 @@ private fun CloudReplayTab(
             items(days.size) { idx ->
                 val day = days[idx]
                 val label = when (day) {
-                    LocalDate.now() -> "今天"
-                    LocalDate.now().minusDays(1) -> "昨天"
-                    else -> day.format(DateTimeFormatter.ofPattern("MM-dd", Locale.US))
+                    days.first() -> "今天"
+                    days.getOrNull(1) -> "昨天"
+                    else -> day.format(monthFmt)
                 }
                 val selected = day == selectedDate
                 Box(
@@ -1659,7 +1665,7 @@ private fun CloudReplayTab(
             is UiState.Idle, is UiState.Loading -> Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
-            ) { androidx.compose.material3.CircularProgressIndicator(color = CC.teal, strokeWidth = 2.5.dp) }
+            ) { CircularProgressIndicator(color = CC.teal, strokeWidth = 2.5.dp) }
 
             is UiState.Error -> ErrorBox(
                 message = s.message,
@@ -1822,7 +1828,7 @@ private fun CardReplayTab(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            androidx.compose.material3.CircularProgressIndicator(color = CC.teal, strokeWidth = 2.5.dp)
+            CircularProgressIndicator(color = CC.teal, strokeWidth = 2.5.dp)
             Spacer(Modifier.height(10.dp))
             Text(text = "正在获取设备密钥并建立连接…", color = CC.textSecondary, fontSize = 12.sp)
         }

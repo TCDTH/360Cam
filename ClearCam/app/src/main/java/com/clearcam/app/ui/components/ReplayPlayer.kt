@@ -1,7 +1,6 @@
 package com.clearcam.app.ui.components
 
 import android.media.MediaPlayer
-import android.net.Uri
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -57,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -262,7 +262,7 @@ fun CloudReplaySurface(
                                     true
                                 }
                                 vvState.value = this
-                                setVideoURI(Uri.parse(url))
+                                setVideoURI(url.toUri())
                             }
                         },
                         // 离开画面（退出回放 / 换一条录像 / 关闭弹窗）必须显式停播：

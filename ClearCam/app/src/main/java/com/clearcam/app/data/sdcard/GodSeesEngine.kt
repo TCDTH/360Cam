@@ -6,19 +6,25 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.edit
 import com.qihoo.livecloud.sdk.QHVCSdk
 import com.qihoo.livecloud.sdk.QHVCSdkConfig
 import com.qihoo.videocloud.api.QHVCNet
 import com.qihoo.videocloud.api.QHVCNetGodSees
 import com.qihoo.videocloud.godsees.GodSees
 import com.qihoo.videocloud.godsees.QHVCNetGodSeesRecordTimeline
-import net.qihoo.videocloud.relaysign.LicenseManager
-import java.io.File
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.qihoo.videocloud.relaysign.LicenseManager
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 一段摄像机 TF 卡上的录像（绝对时间戳，毫秒）。 */
 data class RecordPiece(
@@ -73,7 +79,7 @@ object GodSeesEngine {
 
     /** 注册一次全局水滴事件分发器（SDK 只保留最后一个 listener，多会话不能各自注册）。 */
     private fun installWaterDropletsDispatcher() {
-        com.qihoo.videocloud.godsees.GodSees.setOnWaterDropletsEventListener { sid, event ->
+        GodSees.setOnWaterDropletsEventListener { sid, event ->
             val s = sessions[sid]
             if (s == null) {
                 Log.w(TAG, "waterDroplets for unknown sid=$sid")
@@ -102,7 +108,7 @@ object GodSeesEngine {
             mid = runCatching {
                 Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID)
             }.getOrNull()?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
-            prefs.edit().putString(KEY_MACHINE_ID, mid).apply()
+            prefs.edit { putString(KEY_MACHINE_ID, mid) }
         }
         machineIdCache = mid
         return mid
@@ -330,13 +336,11 @@ class GodSeesCardSession(
     private var destroyed = false
 
     private val main = Handler(Looper.getMainLooper())
-    private val relayScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
-    )
+    private val relayScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val relayApi = CardRecordApi()
-    private val relayBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val relayBusy = AtomicBoolean(false)
     /** 保证初始 record_seek 只下发一次（令牌校验路径 / relay 注入路径取先到者）。 */
-    private val recordSeekIssued = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val recordSeekIssued = AtomicBoolean(false)
     /** playV2 去重：同一 timePoint 3 秒内只请求一次（见 injectRelay）。 */
     private val relayDedupLock = Any()
     private var lastRelayTimePoint = -1L
@@ -480,7 +484,7 @@ class GodSeesCardSession(
      * → QHVCNetGodSees.setSessionRelevanceInfo(sid, "shuidi_send_command_to_device_res", 响应JSON)。
      */
     internal fun onWaterDropletsEvent(event: String) {
-        val obj = runCatching { org.json.JSONObject(event) }.getOrNull()
+        val obj = runCatching { JSONObject(event) }.getOrNull()
         if (obj == null) {
             Log.w(TAG, "waterDroplets 事件非 JSON: $event")
             return

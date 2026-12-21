@@ -7,7 +7,9 @@ import android.os.SystemClock
 import android.util.Log
 import com.qihoo.videocloud.api.QHVCNetGodSees
 import com.qihoo.videocloud.godsees.GodSees
+import java.lang.reflect.Method
 import java.lang.reflect.Proxy
+import java.util.Collections
 
 /**
  * 官方 3.1.6 全双工语音对讲（通话模式）的反射桥接。
@@ -52,6 +54,22 @@ class OfficialRtcTalk(
     private val main = Handler(Looper.getMainLooper())
 
     val lastError: String? get() = error
+
+    /** 反射句柄缓存：音频帧回调频率高，不能每帧都 Class.forName + getMethod。 */
+    private val rtcClientClass: Class<*>? by lazy {
+        runCatching { Class.forName("com.qihoo.videocloud.rtc.QHVCRTCClient") }.getOrNull()
+    }
+    private val muteLocalMethod: Method? by lazy {
+        rtcClientClass?.getMethod("muteLocalAudioStream", Boolean::class.javaPrimitiveType)
+    }
+    private val sendAudioFrameMethod: Method? by lazy {
+        rtcClientClass?.getMethod(
+            "sendAudioFrame",
+            Long::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+            Long::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+        )
+    }
 
     private fun setSendAudioParam(codec: Int, sampleRate: Int, sampleDepth: Int, channels: Int): Int =
         runCatching { QHVCNetGodSees.setSendAudioParam(sessionId, codec, sampleRate, sampleDepth, channels) }
@@ -145,7 +163,7 @@ class OfficialRtcTalk(
             }.onFailure { Log.w(TAG, "muteLocalAudioStream(false): ${it.message}") }
 
             // 官方：QHVCRTCClient.startWithSessionId(ctx, sid, in, out, options, frameCb, resultCb)
-            val emptyMap = java.util.Collections.emptyMap<String, Any>()
+            val emptyMap = Collections.emptyMap<String, Any>()
             clsRtc.getMethod(
                 "startWithSessionId", Context::class.java, String::class.java,
                 clsParam, clsParam, Map::class.java, cbFrame, cbResult,
@@ -165,7 +183,7 @@ class OfficialRtcTalk(
         }
     }
 
-    private fun invokeFrameCallback(method: java.lang.reflect.Method, args: Array<out Any?>?): Any? {
+    private fun invokeFrameCallback(method: Method, args: Array<out Any?>?): Any? {
         if (method.name == "onRtcFrameCallback" && args != null && args.size >= 6) {
             val type = args[0] as? Int ?: 0
             val ptr = args[1] as? Long ?: 0L
@@ -219,7 +237,7 @@ class OfficialRtcTalk(
         Log.i(TAG, "rebind: setSendAudioParam rc=$p startTalk rc=$t")
     }
 
-    private fun invokeResultCallback(method: java.lang.reflect.Method, args: Array<out Any?>?): Any? {
+    private fun invokeResultCallback(method: Method, args: Array<out Any?>?): Any? {
         if (method.name == "onFailed") {
             val code = args?.getOrNull(0) as? Int ?: -1
             val msg = args?.getOrNull(1) as? String
@@ -234,9 +252,7 @@ class OfficialRtcTalk(
 
     /** 官方 talkEnd 流程：先静音本地采集再 stopTalk；通话结束恢复。 */
     private fun muteLocal(mute: Boolean) {
-        Class.forName("com.qihoo.videocloud.rtc.QHVCRTCClient")
-            .getMethod("muteLocalAudioStream", Boolean::class.javaPrimitiveType)
-            .invoke(null, mute)
+        muteLocalMethod?.invoke(null, mute)
     }
 
     /**
@@ -247,13 +263,7 @@ class OfficialRtcTalk(
         if (!started) return
         if (type == 3 || type == 4 || type == 5 || type == 7) {
             val rc = runCatching {
-                Class.forName("com.qihoo.videocloud.rtc.QHVCRTCClient")
-                    .getMethod(
-                        "sendAudioFrame", Long::class.javaPrimitiveType,
-                        Int::class.javaPrimitiveType, Long::class.javaPrimitiveType,
-                        Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
-                    )
-                    .invoke(null, ptr, len, dts, 1, 16000)
+                (sendAudioFrameMethod?.invoke(null, ptr, len, dts, 1, 16000) as? Int) ?: -1
             }.onFailure { Log.w(TAG, "sendAudioFrame: ${it.message}") }.getOrDefault(-1)
             val f = ++downFrames
             if (f == 1 || f % 500 == 0) {
@@ -262,12 +272,12 @@ class OfficialRtcTalk(
         }
     }
 
-    private fun defaultReturn(method: java.lang.reflect.Method): Any? = when (method.returnType) {
-        java.lang.Boolean.TYPE -> false
-        java.lang.Integer.TYPE -> 0
-        java.lang.Long.TYPE -> 0L
-        java.lang.Float.TYPE -> 0f
-        java.lang.Double.TYPE -> 0.0
+    private fun defaultReturn(method: Method): Any? = when (method.returnType) {
+        Boolean::class.javaPrimitiveType -> false
+        Int::class.javaPrimitiveType -> 0
+        Long::class.javaPrimitiveType -> 0L
+        Float::class.javaPrimitiveType -> 0f
+        Double::class.javaPrimitiveType -> 0.0
         else -> null
     }
 
@@ -290,40 +300,34 @@ class OfficialRtcTalk(
         }
     }
 
-    @Synchronized
-    fun stop() {
-        if (!started && audioListener == null && rtcSessionProxy == null) return
-        started = false
-        // 官方 talkEnd：先 muteLocalAudioStream(true) 停本地采集，再 stopTalk，注销监听，最后停 RTC。
+    /** 官方 talkEnd 释放流程：先 muteLocalAudioStream(true) 停本地采集，再 stopTalk，注销监听，最后停 RTC。 */
+    private fun releaseInternal() {
         runCatching { muteLocal(true) }
         stopTalk()
         unregisterListeners()
         try {
             val cbResult = Class.forName("com.qihoo.videocloud.rtc.QHVCCallback")
             val cb = Proxy.newProxyInstance(cbResult.classLoader, arrayOf(cbResult)) { _, m, _ -> defaultReturn(m) }
-            Class.forName("com.qihoo.videocloud.rtc.QHVCRTCClient")
+            (rtcClientClass ?: Class.forName("com.qihoo.videocloud.rtc.QHVCRTCClient"))
                 .getMethod("stop", cbResult).invoke(null, cb)
             Log.i(TAG, "stop: mute(true) + stopTalk + QHVCRTCClient.stop called")
         } catch (t: Throwable) {
             Log.w(TAG, "stop: ${t.message}")
         }
+    }
+
+    @Synchronized
+    fun stop() {
+        if (!started && audioListener == null && rtcSessionProxy == null) return
+        started = false
+        releaseInternal()
         post(State.IDLE)
     }
 
     /** 会话销毁时强制释放，不再回调上层。 */
     fun releaseQuietly() {
         started = false
-        runCatching { muteLocal(true) }
-        stopTalk()
-        unregisterListeners()
-        try {
-            val cbResult = Class.forName("com.qihoo.videocloud.rtc.QHVCCallback")
-            val cb = Proxy.newProxyInstance(cbResult.classLoader, arrayOf(cbResult)) { _, m, _ -> defaultReturn(m) }
-            Class.forName("com.qihoo.videocloud.rtc.QHVCRTCClient")
-                .getMethod("stop", cbResult).invoke(null, cb)
-        } catch (_: Throwable) {
-        }
-        stopTalk()
+        releaseInternal()
     }
 
     companion object {

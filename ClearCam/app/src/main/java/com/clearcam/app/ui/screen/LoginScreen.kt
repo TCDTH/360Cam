@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -119,7 +120,7 @@ fun LoginScreen(
         onLogin(account.trim(), password, captcha.trim()) { out ->
             loading = false
             if (out.ok) {
-                prefs.edit().putString("last_account", account.trim()).apply()
+                prefs.edit { putString("last_account", account.trim()) }
                 return@onLogin
             }
             error = out.message.ifBlank { "登录失败，请稍后重试" }
@@ -337,7 +338,7 @@ fun LoginScreen(
                             color = colors.primary,
                             fontSize = 13.sp,
                             modifier = Modifier.clickable {
-                                prefs.edit().putString("last_account", account.trim()).apply()
+                                prefs.edit { putString("last_account", account.trim()) }
                                 onWebLogin(account.trim(), password)
                             },
                         )

@@ -1,6 +1,8 @@
 package com.clearcam.app.ui.components
 
 import com.clearcam.app.ui.theme.CC
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint as AndroidPaint
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,7 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,12 +88,14 @@ import com.qihoo.videocloud.api.QHVCNetGodSees
 import com.qihoo.videocloud.IQHVCPlayer
 import com.qihoo.videocloud.IQHVCPlayerAdvanced
 import com.qihoo.videocloud.QHVCPlayer
+import com.qihoo.videocloud.godsees.GodSees
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.Text
+import java.io.File
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -107,27 +114,27 @@ private class OnlineState {
     val pieces = mutableStateOf<List<RecordPiece>>(emptyList())
     /** 时间轴接口拿不到时，用播放位置回调反向合成的「已确认有录像」片段（进度条蓝块）。 */
     val seenPieces = mutableStateOf<List<RecordPiece>>(emptyList())
-    val currentIndex = mutableStateOf(-1)
+    val currentIndex = mutableIntStateOf(-1)
     val positionMs = mutableStateOf<Long?>(null)
     val paused = mutableStateOf(false)
-    val speed = mutableStateOf(1f)
+    val speed = mutableFloatStateOf(1f)
     val prepared = mutableStateOf(false)
     /** 是否已对当前播放器调用过 setDataSource（避免重复设置）。 */
     val dsApplied = mutableStateOf(false)
     val display = mutableStateOf<TexturePlayView?>(null)
     /** 视频宽高比（首帧后从 SurfaceTexture 读真实解码尺寸，默认按 1080P 横屏 16:9）。 */
-    val aspect = mutableStateOf(16f / 9f)
+    val aspect = mutableFloatStateOf(16f / 9f)
     /** 播放器实例。注意：必须在 QHVCSdk.init 成功之后才能 new QHVCPlayer()， */
     /** 否则其构造函数会因 QHVCSdk.getConfig()==null 提前 return，mListenerInfo 为 null。 */
     val player = mutableStateOf<QHVCPlayer?>(null)
     /** 是否正在手动录制卡录像（点录制按钮开始，再点停止）。 */
     val recording = mutableStateOf(false)
     /** 录制起点的录像时刻（墙钟毫秒，即视频内容的开始时间）。 */
-    val recordStartWallMs = mutableStateOf(0L)
+    val recordStartWallMs = mutableLongStateOf(0L)
     /** 停止录制时的录像时刻（墙钟毫秒，即视频内容的结束时间）。 */
-    val recordEndWallMs = mutableStateOf(0L)
+    val recordEndWallMs = mutableLongStateOf(0L)
     /** 已录时长（毫秒，录制中实时递增）。 */
-    val recordElapsedMs = mutableStateOf(0L)
+    val recordElapsedMs = mutableLongStateOf(0L)
     /** 录制状态提示（录制中 / 已保存 / 失败）。 */
     val recordStatus = mutableStateOf<String?>(null)
 }
@@ -219,7 +226,7 @@ fun CardReplayPanel(
                     if (seg == null) {
                         state.status.value = "设备储存卡上没有可回放的录像"
                     } else {
-                        state.currentIndex.value = 0
+                        state.currentIndex.intValue = 0
                         state.positionMs.value = seg.startMs
                         state.status.value = "正在定位到 ${hourFmt.format(Date(seg.startMs))}…"
                         val rc = sessionRef.value?.seek(seg.startMs, seg.endMs) ?: -1
@@ -232,7 +239,7 @@ fun CardReplayPanel(
 
                 is GodSeesCardSession.Event.Position -> {
                     val list = state.pieces.value
-                    val seg = list.getOrNull(state.currentIndex.value)
+                    val seg = list.getOrNull(state.currentIndex.intValue)
                     var wall = ev.timestampMs
                     if (wall < 1_000_000_000_000L && seg != null) wall = seg.startMs + wall
                     state.positionMs.value = wall
@@ -245,7 +252,7 @@ fun CardReplayPanel(
                     }
                     if (seg == null || wall !in seg.startMs..seg.endMs) {
                         val newIdx = list.indexOfFirst { it.covers(wall) }
-                        if (newIdx >= 0) state.currentIndex.value = newIdx
+                        if (newIdx >= 0) state.currentIndex.intValue = newIdx
                     }
                     // SDK 时间轴拿不到（get_record_timeline no-found）时，用播放位置
                     // 反向合成「已确认有录像」片段：连续到达的位置自动延长蓝块。
@@ -285,7 +292,7 @@ fun CardReplayPanel(
                 }
 
                 is GodSeesCardSession.Event.Rate -> {
-                    if (ev.rate > 0.0) state.speed.value = ev.rate.toFloat()
+                    if (ev.rate > 0.0) state.speed.floatValue = ev.rate.toFloat()
                 }
 
                 is GodSeesCardSession.Event.CreateFailed -> {
@@ -329,25 +336,37 @@ fun CardReplayPanel(
                 // 必须在 QHVCSdk.init 成功后再构造播放器：否则 mListenerInfo 未初始化，
                 // 后续 setOnPreparedListener 会抛 NPE。
                 val p = QHVCPlayer(context)
-                installPlayerCallbacks(p, state, session)
+                installQhvcPlayerCallbacks(
+                    player = p,
+                    tag = TAG,
+                    displayProvider = { state.display.value },
+                    onPrepared = {
+                        state.prepared.value = true
+                        state.status.value = "正在缓冲在线卡录像…"
+                    },
+                    onError = { what, extra1, extra2 ->
+                        state.status.value = null
+                        state.error.value = "播放器错误（$what / $extra1 / $extra2）：设备无响应、令牌被拒或网络不可达"
+                    },
+                    onInfo = { _, extra1, _ ->
+                        // 首帧已渲染 / 起播：清掉缓冲提示，避免画面出来后仍显示「等待时间轴」。
+                        if (extra1 == IQHVCPlayer.INFO_DEVICE_RENDER_FIRST_FRAME ||
+                            extra1 == IQHVCPlayer.INFO_LIVE_PLAY_START
+                        ) {
+                            state.status.value = null
+                            state.error.value = null
+                        }
+                    },
+                )
                 state.player.value = p
                 // 3.1.6 官方链路：GodSees 帧回调 → QHVCPlayer.writeStream。
                 // setDataSource 必须带 writeStream=1（srcOutSide），否则播放器不会消费外部帧。
-                var frameNo = 0
-                com.qihoo.videocloud.godsees.GodSees.setFrameDataHook { sid, type, ptr, len, pts, dts, flag, ctx ->
-                    val pl = state.player.value
-                    if (sid != session.sessionId || pl == null) 0
-                    else {
-                        val rc = runCatching {
-                            pl.writeStream(pl.playerId, type, ptr, len, pts, dts, flag, ctx)
-                        }.getOrDefault(-1)
-                        frameNo++
-                        if (frameNo <= 3 || frameNo % 100 == 0) {
-                            Log.i(TAG, "writeStream #$frameNo type=$type len=$len pid=${pl.playerId} ctx=$ctx rc=$rc")
-                        }
-                        rc
-                    }
-                }
+                installFrameDataHook(
+                    tag = TAG,
+                    sid = session.sessionId,
+                    playerProvider = { state.player.value },
+                    logEvery = 100,
+                )
                 state.display.value?.let { view ->
                     try {
                         p.setDisplay(view)
@@ -375,7 +394,7 @@ fun CardReplayPanel(
         }
         onDispose {
             disposed = true
-            com.qihoo.videocloud.godsees.GodSees.setFrameDataHook(null)
+            GodSees.setFrameDataHook(null)
             state.prepared.value = false
             state.dsApplied.value = false
             val p = state.player.value
@@ -488,7 +507,7 @@ fun CardReplayPanel(
 
     Box(modifier = modifier.fillMaxSize().background(CC.pageBg)) {
         val pieces = state.pieces.value
-        val current = pieces.getOrNull(state.currentIndex.value)
+        val current = pieces.getOrNull(state.currentIndex.intValue)
         val position = state.positionMs.value
         val wallMs: Long = when {
             current != null && position != null && position in current.startMs..current.endMs -> position
@@ -502,7 +521,7 @@ fun CardReplayPanel(
         fun seekTo(timeMs: Long) {
             val targetSeg = pieces.firstOrNull { it.covers(timeMs) }
             // 时间轴片段缺失时也允许直接定位：设备会从最近一段录像开始推流（官方 end=-1 行为）。
-            state.currentIndex.value = targetSeg?.let { pieces.indexOf(it) } ?: -1
+            state.currentIndex.intValue = targetSeg?.let { pieces.indexOf(it) } ?: -1
             state.positionMs.value = timeMs
             state.paused.value = false
             state.status.value = "正在定位到 ${hourFmt.format(Date(timeMs))}…"
@@ -546,12 +565,12 @@ fun CardReplayPanel(
             }
             val startWall = wallMs
             val name = "卡录像_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(startWall))}.mp4"
-            val tmp = java.io.File(context.cacheDir, "rec_${System.currentTimeMillis()}.mp4")
+            val tmp = File(context.cacheDir, "rec_${System.currentTimeMillis()}.mp4")
             val listener = object : IQHVCPlayerAdvanced.OnRecordListener {
                 override fun onRecordSuccess() {
                     Handler(Looper.getMainLooper()).post {
-                        val elapsed = state.recordElapsedMs.value
-                        val endWall = state.recordEndWallMs.value.takeIf { it > startWall }
+                        val elapsed = state.recordElapsedMs.longValue
+                        val endWall = state.recordEndWallMs.longValue.takeIf { it > startWall }
                             ?: (startWall + elapsed)
                         val saved = runCatching {
                             if (tmp.exists() && tmp.length() > 0) {
@@ -587,15 +606,15 @@ fun CardReplayPanel(
                 return
             }
             state.recording.value = true
-            state.recordStartWallMs.value = startWall
-            state.recordEndWallMs.value = 0L
-            state.recordElapsedMs.value = 0L
+            state.recordStartWallMs.longValue = startWall
+            state.recordEndWallMs.longValue = 0L
+            state.recordElapsedMs.longValue = 0L
             state.recordStatus.value = null
             val startedAt = System.currentTimeMillis()
             syncScope.launch {
                 while (state.recording.value) {
                     delay(250)
-                    state.recordElapsedMs.value = System.currentTimeMillis() - startedAt
+                    state.recordElapsedMs.longValue = System.currentTimeMillis() - startedAt
                 }
             }
         }
@@ -603,7 +622,7 @@ fun CardReplayPanel(
         /** 停止录制（并把停止时刻记为录像内容的结束时间）。 */
         fun stopRecording(wallAtStop: Long) {
             if (!state.recording.value) return
-            state.recordEndWallMs.value = wallAtStop
+            state.recordEndWallMs.longValue = wallAtStop
             runCatching { state.player.value?.stopRecorder() }
         }
 
@@ -612,7 +631,7 @@ fun CardReplayPanel(
             contentAlignment = Alignment.TopCenter,
         ) {
             // 官方样式：画面区在顶部，精确 16:9 铺满屏宽；防变形见 installPlayerCallbacks 注释。
-            val aspect = state.aspect.value
+            val aspect = state.aspect.floatValue
             val videoH = maxWidth / aspect
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -749,7 +768,7 @@ fun CardReplayPanel(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     IconButton(onClick = {
-                        val idx = state.currentIndex.value
+                        val idx = state.currentIndex.intValue
                         val prev = pieces.getOrNull(idx - 1)
                         if (prev != null) seekTo(prev.startMs)
                     }) {
@@ -777,18 +796,18 @@ fun CardReplayPanel(
                     }
                     IconButton(onClick = {
                         val next = when {
-                            state.speed.value < 1.5f -> 2f
-                            state.speed.value < 3.9f -> 4f
+                            state.speed.floatValue < 1.5f -> 2f
+                            state.speed.floatValue < 3.9f -> 4f
                             else -> 1f
                         }
-                        state.speed.value = next
+                        state.speed.floatValue = next
                         val rc = session.setRate(next.toDouble())
                         if (rc != 0) state.error.value = "切换倍速失败（返回 $rc）"
                     }) {
-                        Text("${trimSpeed(state.speed.value)}×", color = CC.teal, fontWeight = FontWeight.Medium)
+                        Text("${trimSpeed(state.speed.floatValue)}×", color = CC.teal, fontWeight = FontWeight.Medium)
                     }
                     IconButton(onClick = {
-                        val idx = state.currentIndex.value
+                        val idx = state.currentIndex.intValue
                         val next = pieces.getOrNull(idx + 1) ?: pieces.firstOrNull()
                         if (next != null) seekTo(next.startMs)
                     }) {
@@ -860,8 +879,8 @@ fun CardReplayPanel(
                 }
                 // 录制状态提示：录制中显示「开始时刻 + 实时已录时长」，结束后显示「起止时间 + 时长 + 保存位置」
                 val isRecording = state.recording.value
-                val recStart = state.recordStartWallMs.value
-                val recElapsed = state.recordElapsedMs.value
+                val recStart = state.recordStartWallMs.longValue
+                val recElapsed = state.recordElapsedMs.longValue
                 val recordStatus = state.recordStatus.value
                 val statusText = when {
                     isRecording -> "● 录制中  开始 ${hourFmt.format(Date(recStart))} · 已录 ${fmtDur(recElapsed)}（再点红色按钮结束）"
@@ -963,66 +982,6 @@ fun CardReplayPanel(
     }
 }
 
-private fun installPlayerCallbacks(player: QHVCPlayer, state: OnlineState, session: GodSeesCardSession) {
-    var surfaceBound = false
-    player.setOnPreparedListener {
-        Log.i(TAG, "onPrepared sid=${session.sessionId}")
-        // 官方 App 在 prepared 后启动 native 播放引擎；srcOutSide(writeStream)=1 模式下
-        // 没有 start() 时 mPlayerId 一直为 0，writeStream 会直接返回 -1。
-        // 但 3.1.6 的 libjplayer.so 会调用 PlayerSettings 的新 getter
-        // （getUse_hw_lowlatency / getMax_io_buffer 等），播放器 jar 里缺这些方法会导致
-        // JNI CallIntMethod 空 jmethodID 崩溃。start() 只在 mPlayerSettings 非空时调
-        // playerSetting，因此先置空让 native 使用默认配置。
-        runCatching {
-            val f = QHVCPlayer::class.java.getDeclaredField("mPlayerSettings")
-            f.isAccessible = true
-            f.set(player, null)
-        }.onFailure { Log.w(TAG, "clear mPlayerSettings failed: ${it.message}") }
-        val src = runCatching { player.start() }.getOrDefault(-1)
-        Log.i(TAG, "player.start rc=$src playerId=${player.playerId}")
-        state.prepared.value = true
-        state.status.value = "正在缓冲在线卡录像…"
-    }
-    player.setOnErrorListener { what, extra1, extra2 ->
-        Log.w(TAG, "player error what=$what extra=$extra1/$extra2")
-        state.status.value = null
-        state.error.value = "播放器错误（$what / $extra1 / $extra2）：设备无响应、令牌被拒或网络不可达"
-        true
-    }
-    player.setOnInfoListener { what, extra1, extra2 ->
-        // QHVCPlayer 把 JPLAYER_MSG_DVRENDER 的码放在 extra1（what=0, extra1=2010, extra2=20001）
-        if (extra1 != IQHVCPlayer.INFO_DEVICE_RENDER_QUERY_SURFACE) {
-            Log.i(TAG, "player info $what $extra1 $extra2")
-        }
-        // 首帧已渲染 / 起播：清掉缓冲提示，避免画面出来后仍显示「等待时间轴」。
-        if (extra1 == IQHVCPlayer.INFO_DEVICE_RENDER_FIRST_FRAME ||
-            extra1 == IQHVCPlayer.INFO_LIVE_PLAY_START
-        ) {
-            state.status.value = null
-            state.error.value = null
-        }
-        // 防变形说明：TexturePlayView.setVideoRatio 的 transform 与 Compose 布局叠加会导致
-        // 渲染内容溢出 view bounds，因此不调用它；改为 AndroidView 精确 16:9（D806 1080P），
-        // TextureView 默认把 16:9 解码 buffer 拉伸到同比例 bounds，天然无变形。
-        // 3.1.6 播放器在拿到解码首帧前会持续回调 INFO_DEVICE_RENDER_QUERY_SURFACE
-        // （JPLAYER_MSG_DVRENDER QUERY_SURFACE），要求 App 把 TextureView 的
-        // SurfaceTexture 交给 native 渲染层；不回灌就会一直「缓冲中」且黑屏。
-        if (extra1 == IQHVCPlayer.INFO_DEVICE_RENDER_QUERY_SURFACE) {
-            val st = state.display.value?.surfaceTexture
-            if (st != null) {
-                runCatching { player.setSurface("clearcam", st) }
-                    .onFailure { Log.w(TAG, "setSurface failed: ${it.message}") }
-                if (!surfaceBound) {
-                    surfaceBound = true
-                    Log.i(TAG, "QUERY_SURFACE -> setSurface bound, texture=$st")
-                }
-            } else {
-                Log.w(TAG, "QUERY_SURFACE but TexturePlayView not ready")
-            }
-        }
-    }
-}
-
 /**
  * 录像片段列表（对齐官方卡录像页）：
  * 每段一行，左侧圆点标记播放状态（播放中青色圆点 + 青色文字 + 「播放中」角标），
@@ -1036,7 +995,7 @@ private fun SegmentList(
     modifier: Modifier = Modifier,
 ) {
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.US) }
-    androidx.compose.foundation.lazy.LazyColumn(
+    LazyColumn(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp),
         contentPadding = PaddingValues(vertical = 2.dp),
@@ -1180,8 +1139,8 @@ private fun TimelineBar(
             // 刻度：每 30 分钟一根短线，每 2 小时标注时刻（官方刻度样式）
             val tick = 30 * 60_000L
             var t = windowStart
-            val labelPaint = android.graphics.Paint().apply {
-                color = android.graphics.Color.argb(255, 150, 150, 150)
+            val labelPaint = AndroidPaint().apply {
+                color = AndroidColor.argb(255, 150, 150, 150)
                 textSize = size.height * 0.17f
                 isAntiAlias = true
             }
@@ -1227,7 +1186,7 @@ private fun TimelineBar(
                     cap = StrokeCap.Round,
                 )
                 cursorText?.let { label ->
-                    val pillPaint = android.graphics.Paint().apply {
+                    val pillPaint = AndroidPaint().apply {
                         textSize = size.height * 0.20f
                         isAntiAlias = true
                     }
@@ -1245,7 +1204,7 @@ private fun TimelineBar(
                         label,
                         px + size.height * 0.12f,
                         2f + pillH * 0.72f,
-                        pillPaint.apply { color = android.graphics.Color.WHITE },
+                        pillPaint.apply { color = AndroidColor.WHITE },
                     )
                 }
             }

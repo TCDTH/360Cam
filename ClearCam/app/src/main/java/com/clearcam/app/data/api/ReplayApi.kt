@@ -17,11 +17,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
-import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Base64
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class ReplayException(val code: Int, message: String) : Exception(message)
@@ -50,19 +50,13 @@ class ReplayApi {
         const val APP_VER = "3.0.0"
         const val WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-        private val HEX = "0123456789abcdef"
+
+        /** 服务端判定 sid 失效（账号互踢 / 过期）的错误码，遇到时清缓存换新 sid 重试。 */
+        private val SID_EXPIRED_CODES = setOf(100003, 102003, 102004, 101997, 101998, 101999, 102000, 102001)
 
         /** 官方签名：MD5(appKey + m2 + sign_ts + sign_no + appSecret)。 */
-        fun makeSign(ts: String, no: String): String {
-            val raw = APP_KEY + M2 + ts + no + APP_SECRET
-            val md5 = MessageDigest.getInstance("MD5").digest(raw.toByteArray(Charsets.UTF_8))
-            val sb = StringBuilder(md5.size * 2)
-            for (b in md5) {
-                val v = b.toInt() and 0xFF
-                sb.append(HEX[v shr 4]).append(HEX[v and 0x0F])
-            }
-            return sb.toString()
-        }
+        fun makeSign(ts: String, no: String): String =
+            md5Hex(APP_KEY + M2 + ts + no + APP_SECRET)
 
         /** jws token 就是 base64(JSON)；换 sid 时只需 Q/T，业务接口再加 sid。 */
         fun makeJws(q: String, t: String, sid: String = ""): String {
@@ -101,7 +95,7 @@ class ReplayApi {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** 同一账号（Q/T）的 sid 复用，避免云台连续转动 4Hz 脉冲每次都重新登录。 */
-    private val sidCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
+    private val sidCache = ConcurrentHashMap<String, Pair<Long, String>>()
 
     private val formMediaType = "application/x-www-form-urlencoded".toMediaType()
 
@@ -150,6 +144,16 @@ class ReplayApi {
         return sid
     }
 
+    private fun requireIotSid(session: Session): String {
+        val sid = iotSid(session)
+        if (sid.isBlank()) throw ReplayException(100003, "换取登录态失败（sid 为空）")
+        return sid
+    }
+
+    private fun Session.requireLogin(message: String = "缺少 360 登录凭据，请重新登录") {
+        if (q.isBlank() || t.isBlank()) throw ReplayException(452, message)
+    }
+
     /**
      * 调用 IoT 物模型服务（TSL service invoke）。
      * 官方 Flutter 端走 POST app.home.360.cn/v1/iot/device/invoke_service[_async]，
@@ -177,11 +181,8 @@ class ReplayApi {
         async: Boolean,
         timeoutSec: Int,
     ): IotInvokeResult = withContext(Dispatchers.IO) {
-        if (session.q.isBlank() || session.t.isBlank()) {
-            throw ReplayException(452, "缺少 360 登录凭据，请重新登录")
-        }
-        val sid = iotSid(session)
-        if (sid.isBlank()) throw ReplayException(100003, "换取登录态失败（sid 为空）")
+        session.requireLogin()
+        val sid = requireIotSid(session)
         val (pts, pno) = freshTsNo()
         val path = if (async) "/v1/iot/device/invoke_service_async" else "/v1/iot/device/invoke_service"
         val url = "$BASE_URL$path?${commonParams(pts, pno)}"
@@ -226,9 +227,7 @@ class ReplayApi {
             if (rawUrl.contains("X-Amz-Signature=") || rawUrl.contains("X-Amz-Algorithm=")) {
                 return@withContext rawUrl
             }
-            if (session.q.isBlank() || session.t.isBlank()) {
-                throw ReplayException(452, "缺少 360 登录凭据，请重新登录")
-            }
+            session.requireLogin()
 
             // 1) 换 sid
             val (lts, lno) = freshTsNo()
@@ -255,9 +254,7 @@ class ReplayApi {
      */
     suspend fun getPlaybackEvents(session: Session, sn: String, date: String): JsonObject =
         withContext(Dispatchers.IO) {
-            if (session.q.isBlank() || session.t.isBlank()) {
-                throw ReplayException(452, "缺少 360 登录凭据，请在「我的」退出后重新登录")
-            }
+            session.requireLogin("缺少 360 登录凭据，请在「我的」退出后重新登录")
 
             // 1) 用网页 Q/T 换取小程序域的 sid
             val (lts, lno) = freshTsNo()
@@ -280,11 +277,10 @@ class ReplayApi {
             } while (nextid != null && pages < 6)
 
             // 3) 按日期过滤（保险起见再筛一次）
-            val merged = buildJsonObject {
+            buildJsonObject {
                 put("code", 0)
-                put("data", buildJsonObject { put("items", JsonArray(allItems)) })
+                put("data", buildJsonObject { put("items", filterItems(allItems, date)) })
             }
-            filterByDate(merged, date)
         }
 
     /** yyyyMMdd → yyyy-MM-dd（接口只认带横线的格式）。 */
@@ -348,21 +344,15 @@ class ReplayApi {
     }
 
     /** 按 yyyyMMdd 过滤 items，保持结构供 parseEvents 复用。 */
-    private fun filterByDate(root: JsonObject, date: String): JsonObject {
-        val data = root["data"] as? JsonObject ?: return root
-        val items = data["items"] as? JsonArray ?: return root
+    private fun filterItems(items: List<JsonElement>, date: String): JsonArray {
         val sdf = SimpleDateFormat("yyyyMMdd", Locale.CHINA)
-        val kept = JsonArray(items.filter { el ->
+        return JsonArray(items.filter { el ->
             val obj = el as? JsonObject ?: return@filter false
             val td = obj["tdata"] as? JsonObject ?: return@filter false
             val ctime = (td["ctime"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
                 ?: return@filter false
             runCatching { sdf.format(Date(ctime * 1000L)) == date }.getOrDefault(false)
         })
-        return buildJsonObject {
-            put("code", 0)
-            put("data", buildJsonObject { put("items", kept) })
-        }
     }
 
     /** 宽松递归解析事件，兼容老接口字段与小程序 tdata.video.url 格式。 */
@@ -408,11 +398,8 @@ class ReplayApi {
      * 返回 device_name(sn) → product_key。
      */
     suspend fun getIotProductKeys(session: Session): Map<String, String> = withContext(Dispatchers.IO) {
-        if (session.q.isBlank() || session.t.isBlank()) {
-            throw ReplayException(452, "缺少 360 登录凭据，请重新登录")
-        }
-        val sid = iotSid(session)
-        if (sid.isBlank()) throw ReplayException(100003, "换取登录态失败（sid 为空）")
+        session.requireLogin()
+        val sid = requireIotSid(session)
         val (pts, pno) = freshTsNo()
         val url = "$BASE_URL/v1/iot/device/list?bind_type=0&${commonParams(pts, pno)}"
         val obj = executeJson(Request.Builder().url(url).jws(session, sid).build(), "设备列表接口")
@@ -435,7 +422,7 @@ class ReplayApi {
         return try {
             block()
         } catch (e: ReplayException) {
-            if (e.code in setOf(100003, 102003, 102004, 101997, 101998, 101999, 102000, 102001)) {
+            if (e.code in SID_EXPIRED_CODES) {
                 sidCache.remove(session.q + "|" + session.t)
                 block()
             } else {
@@ -450,8 +437,7 @@ class ReplayApi {
     }
 
     private fun iotGetOnce(session: Session, path: String, query: String): JsonObject {
-        val sid = iotSid(session)
-        if (sid.isBlank()) throw ReplayException(100003, "换取登录态失败（sid 为空）")
+        val sid = requireIotSid(session)
         val (pts, pno) = freshTsNo()
         val url = buildString {
             append(BASE_URL).append(path).append('?').append(commonParams(pts, pno))
@@ -466,8 +452,7 @@ class ReplayApi {
     }
 
     private fun iotPostFormOnce(session: Session, path: String, form: String): JsonObject {
-        val sid = iotSid(session)
-        if (sid.isBlank()) throw ReplayException(100003, "换取登录态失败（sid 为空）")
+        val sid = requireIotSid(session)
         val (pts, pno) = freshTsNo()
         val url = "$BASE_URL$path?${commonParams(pts, pno)}"
         val request = Request.Builder().url(url)

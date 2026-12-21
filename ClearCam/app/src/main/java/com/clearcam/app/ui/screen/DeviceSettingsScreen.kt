@@ -5,8 +5,12 @@ import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.core.content.edit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clearcam.app.data.api.DeviceSettingsApi
@@ -64,6 +69,7 @@ import com.clearcam.app.data.api.strProp
 import com.clearcam.app.data.model.CameraDevice
 import com.clearcam.app.ui.AppViewModel
 import com.clearcam.app.ui.components.OfficialIcons
+import com.clearcam.app.ui.theme.OfficialCallRed
 
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -270,7 +276,7 @@ fun DeviceSettingsScreen(
                     prefs = prefs,
                     onEnabledChange = {
                         notifyEnabled = it
-                        prefs.edit().putBoolean("notify_enabled", it).apply()
+                        prefs.edit { putBoolean("notify_enabled", it) }
                     },
                 )
             }
@@ -369,32 +375,35 @@ fun DeviceSettingsScreen(
                 )
             },
             confirmButton = {
-                Text(
-                    "移除",
-                    fontSize = 15.sp,
-                    color = Color(0xFFF0413E),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable {
-                            showRemoveDialog = false
-                            toast("为保障账号安全，请在官方 App 中移除设备")
-                        }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                DialogTextButton("移除", color = OfficialCallRed) {
+                    showRemoveDialog = false
+                    toast("为保障账号安全，请在官方 App 中移除设备")
+                }
             },
             dismissButton = {
-                Text(
-                    "取消",
-                    fontSize = 15.sp,
-                    color = CC.textPrimary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { showRemoveDialog = false }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                DialogTextButton("取消") { showRemoveDialog = false }
             },
         )
     }
+}
+
+/** 对话框底部文字按钮（取消 / 确定 / 移除等），统一圆角点击区与字号。 */
+@Composable
+private fun DialogTextButton(
+    text: String,
+    color: Color = CC.textPrimary,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Text(
+        text = text,
+        fontSize = 15.sp,
+        color = color,
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 // ============================== 主设置页 ==============================
@@ -572,7 +581,7 @@ private fun MainSettingsContent(
                 .padding(vertical = 15.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text = "移除设备", fontSize = 15.sp, color = Color(0xFFF0413E))
+            Text(text = "移除设备", fontSize = 15.sp, color = OfficialCallRed)
         }
     }
 }
@@ -829,7 +838,7 @@ private fun TimeRangeScreen(
 @Composable
 private fun SmartPowerPage(
     enabled: Boolean,
-    prefs: android.content.SharedPreferences,
+    prefs: SharedPreferences,
     onToggle: (Boolean) -> Unit,
 ) {
     var mac by remember { mutableStateOf(prefs.getString("phone_mac", "").orEmpty()) }
@@ -855,7 +864,7 @@ private fun SmartPowerPage(
                 value = mac,
                 onValueChange = {
                     mac = it.take(24)
-                    prefs.edit().putString("phone_mac", mac).apply()
+                    prefs.edit { putString("phone_mac", mac) }
                 },
                 singleLine = true,
                 placeholder = { Text("输入手机MAC地址", fontSize = 14.sp, color = CC.textHint) },
@@ -878,7 +887,7 @@ private fun SmartPowerPage(
                                 .clip(CircleShape)
                                 .clickable {
                                     mac = ""
-                                    prefs.edit().putString("phone_mac", "").apply()
+                                    prefs.edit { putString("phone_mac", "") }
                                 },
                         )
                     }
@@ -984,7 +993,7 @@ private fun SensitivityPage(current: Int, onPick: (Int) -> Unit) {
 @Composable
 private fun NotifyPage(
     enabled: Boolean,
-    prefs: android.content.SharedPreferences,
+    prefs: SharedPreferences,
     onEnabledChange: (Boolean) -> Unit,
 ) {
     val items = listOf(
@@ -1012,7 +1021,7 @@ private fun NotifyPage(
                         .clickable {
                             val next = !(checks[key] ?: true)
                             checks = checks + (key to next)
-                            prefs.edit().putBoolean("notify_$key", next).apply()
+                            prefs.edit { putBoolean("notify_$key", next) }
                         }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1239,29 +1248,13 @@ private fun StoragePage(props: JsonObject, onFormat: () -> Unit) {
                 )
             },
             confirmButton = {
-                Text(
-                    "确定",
-                    fontSize = 15.sp,
-                    color = CC.teal,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable {
-                            confirmFormat = false
-                            onFormat()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                DialogTextButton("确定", color = CC.teal) {
+                    confirmFormat = false
+                    onFormat()
+                }
             },
             dismissButton = {
-                Text(
-                    "取消",
-                    fontSize = 15.sp,
-                    color = CC.textPrimary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { confirmFormat = false }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                DialogTextButton("取消") { confirmFormat = false }
             },
         )
     }
@@ -1333,7 +1326,7 @@ private fun OtaPage(info: JsonObject?, device: CameraDevice) {
                     checking = true
                     Toast.makeText(ctx, "正在检查更新…", Toast.LENGTH_SHORT).show()
                     // 固件检查由设备端 OTA 通道完成，这里保持与官方一致的「已是最新版本」提示
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    Handler(Looper.getMainLooper()).postDelayed({
                         checking = false
                         Toast.makeText(ctx, "已是最新版本", Toast.LENGTH_SHORT).show()
                     }, 900)
@@ -1436,30 +1429,19 @@ private fun GroupPage(
                 )
             },
             confirmButton = {
-                Text(
+                val canCreate = newName.trim().isNotEmpty()
+                DialogTextButton(
                     "确定",
-                    fontSize = 15.sp,
-                    color = if (newName.trim().isNotEmpty()) CC.teal else CC.textHint,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable(enabled = newName.trim().isNotEmpty()) {
-                            val name = newName.trim()
-                            showCreate = false
-                            onCreate(name)
-                        }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                    color = if (canCreate) CC.teal else CC.textHint,
+                    enabled = canCreate,
+                ) {
+                    val name = newName.trim()
+                    showCreate = false
+                    onCreate(name)
+                }
             },
             dismissButton = {
-                Text(
-                    "取消",
-                    fontSize = 15.sp,
-                    color = CC.textPrimary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { showCreate = false }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                DialogTextButton("取消") { showCreate = false }
             },
         )
     }
@@ -1660,7 +1642,7 @@ private fun DividerLine() {
 }
 
 @Composable
-private fun Gap(dp: androidx.compose.ui.unit.Dp) {
+private fun Gap(dp: Dp) {
     Box(modifier = Modifier.fillMaxWidth().height(dp).background(CC.pageBg))
 }
 

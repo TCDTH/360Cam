@@ -10,6 +10,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
+import java.util.Locale
 
 /**
  * 设备设置（TSL 物模型属性 / 设备信息 / 分组）协议封装。
@@ -153,7 +154,7 @@ object DeviceSettingsApi {
             v /= 1024.0
             i++
         }
-        return String.format(java.util.Locale.US, "%.1f%s", v, units[i])
+        return String.format(Locale.US, "%.1f%s", v, units[i])
     }
 
     const val P_TIME_START = "StartTime"

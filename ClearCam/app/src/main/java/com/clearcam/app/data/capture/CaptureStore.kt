@@ -346,14 +346,13 @@ class CaptureStore(private val maxEntries: Int = 200) {
      * data-name/title/alt 属性、class 含 name/title/alias 的标签文本、以及“名称：xxx”文本。
      */
     private fun findNameNearSn(sources: List<String>, sn: String): String? {
-        val snRegex = Regex(Regex.escape(sn))
         return sources.firstNotNullOfOrNull { src ->
-            val positions = snRegex.findAll(src).map { it.range.first }.toList()
-            positions.firstNotNullOfOrNull { idx ->
+            var idx = src.indexOf(sn)
+            while (idx >= 0) {
                 val from = (idx - 600).coerceAtLeast(0)
                 val to = (idx + sn.length + 600).coerceAtMost(src.length)
                 val ctx = src.substring(from, to)
-                (nearAttrRegex.findAll(ctx).map { it.groupValues[1].trim() } +
+                val name = (nearAttrRegex.findAll(ctx).map { it.groupValues[1].trim() } +
                     nearClassRegex.findAll(ctx).map { it.groupValues[1].trim() } +
                     nearLabelRegex.findAll(ctx).map { it.groupValues[1].trim() })
                     .firstOrNull { candidate ->
@@ -361,7 +360,10 @@ class CaptureStore(private val maxEntries: Int = 200) {
                             !candidate.contains("http", true) && candidate.length <= 30 &&
                             !candidate.equals("undefined", true) && !candidate.equals("null", true)
                     }
+                if (name != null) return@firstNotNullOfOrNull name
+                idx = src.indexOf(sn, idx + 1)
             }
+            null
         }
     }
 

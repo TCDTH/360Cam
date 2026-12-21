@@ -5,6 +5,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme as materialLightColorScheme
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.theme.lightColorScheme
 
@@ -124,7 +126,7 @@ fun ClearCamTheme(
         divider = palette.divider,
     )
     // 同步 Material3 配色：AlertDialog / DatePicker / 输入框 / 进度条等系统组件跟随护眼模式
-    val md3 = androidx.compose.material3.lightColorScheme(
+    val md3 = materialLightColorScheme(
         primary = palette.teal,
         onPrimary = Color.White,
         secondary = palette.tealDark,
@@ -144,7 +146,7 @@ fun ClearCamTheme(
         outlineVariant = palette.divider,
     )
     CompositionLocalProvider(LocalClearCamColors provides palette) {
-        androidx.compose.material3.MaterialTheme(colorScheme = md3) {
+        MaterialTheme(colorScheme = md3) {
             COUITheme(colors = colors, content = content)
         }
     }

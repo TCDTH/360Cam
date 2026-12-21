@@ -15,7 +15,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
@@ -63,7 +62,7 @@ class LoginApi {
                 .add("captchaApp", "i360")
                 .add("quc_sdk_name", "jssdk").add("quc_sdk_version", QUC_SDK_VERSION)
                 .add("userName", acc)
-                .add("password", md5(password))
+                .add("password", md5Hex(password))
                 .add("token", token)
                 .apply {
                     // 官方 H5 登录会携带数美设备标识 smDeviceId，缺少时更容易触发 78502 滑块风控
@@ -237,10 +236,6 @@ class LoginApi {
         private const val QUC_SDK_VERSION = "7.3.10"
         private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-
-        private fun md5(s: String): String =
-            MessageDigest.getInstance("MD5").digest(s.toByteArray())
-                .joinToString("") { "%02x".format(it) }
 
         /** 从 JSONP（func({...})）或裸 JSON 中提取 JSONObject。 */
         private fun parseJsonp(body: String): JSONObject? {

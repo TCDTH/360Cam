@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -72,7 +73,7 @@ class CaptureBridge(
     /** 自动填充脚本的进度日志（仅本地 logcat，便于排查官方页面改版导致的选择器失效）。 */
     @JavascriptInterface
     fun onAutofill(stage: String) {
-        android.util.Log.i("WebLoginAutofill", stage.take(300))
+        Log.i("WebLoginAutofill", stage.take(300))
     }
 }
 
@@ -351,7 +352,7 @@ fun WebLoginScreen(
         )
     }
 
-    val bridge = remember { CaptureBridge(onCapture = onCapture) }
+    val bridge: CaptureBridge = remember { CaptureBridge(onCapture = onCapture) }
     val autofillScript = remember(prefillAccount, prefillPassword) {
         if (hasPrefill) buildAutofillScript(prefillAccount, prefillPassword) else null
     }
@@ -431,7 +432,8 @@ fun WebLoginScreen(
                                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
                         }
                         CookieManager.getInstance().setAcceptCookie(true)
-                        addJavascriptInterface(bridge, CaptureBridge.NAME)
+                        // CaptureBridge 的方法均带 @JavascriptInterface；显式转型便于 lint 正确解析类型
+                        addJavascriptInterface(bridge as CaptureBridge, CaptureBridge.NAME)
 
                         // ① 文档开始时注入脚本（最早时机），早于页面自身脚本
                         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
