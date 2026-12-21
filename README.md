@@ -10,7 +10,7 @@
 
 | 版本 | 安装包 | 大小 | SHA-256 |
 | --- | --- | --- | --- |
-| v1.8.8 | [360Cam-v1.8.8.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8.8/360Cam-v1.8.8.apk) | 25.5 MB | `0374d0904dd408380c0f9c34493c0cc5e8b9e87375c7820c79a0677c85a3abee` |
+| v1.8.8 | [360Cam-v1.8.8.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8.8/360Cam-v1.8.8.apk) | 25.5 MB | `1e07db7ba891faa365356a243927b9d1d785339bc33e2b53edbd6d8cad73533a` |
 | v1.8.7 | [360Cam-v1.8.7.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8.7/360Cam-v1.8.7.apk) | 25.5 MB | `169c10dd2a5afbb86c66b08f52d371065b7e415e3942535983d1a69b9afdbbb5` |
 | v1.8 | [360Cam-v1.8.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8/360Cam-v1.8.apk) | 25.5 MB | `f9b9b43f74735059f39faaa14d75982dd12daba3704820853bd6aa864a2201c8` |
 

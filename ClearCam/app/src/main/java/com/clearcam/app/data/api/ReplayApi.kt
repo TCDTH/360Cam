@@ -4,7 +4,6 @@ import com.clearcam.app.data.model.CloudEvent
 import com.clearcam.app.data.model.Session
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -92,8 +91,6 @@ class ReplayApi {
         .retryOnConnectionFailure(true)
         .build()
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-
     /** 同一账号（Q/T）的 sid 复用，避免云台连续转动 4Hz 脉冲每次都重新登录。 */
     private val sidCache = ConcurrentHashMap<String, Pair<Long, String>>()
 
@@ -116,7 +113,7 @@ class ReplayApi {
         client.newCall(request).execute().use { resp ->
             val body = resp.body.string()
             if (!resp.isSuccessful) throw ReplayException(resp.code, "$label HTTP ${resp.code}：${body.take(120)}")
-            val obj = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+            val obj = runCatching { LenientJson.parseToJsonElement(body) as? JsonObject }.getOrNull()
                 ?: throw ReplayException(-1, "${label}返回异常：${body.take(120)}")
             val code = obj.int("code") ?: 0
             if (code != 0) throw errorOf(obj, code)
@@ -200,7 +197,7 @@ class ReplayApi {
             return@withContext IotInvokeResult(0, null)
         }
         val resultStr = data?.str("result").orEmpty()
-        val resultObj = runCatching { json.parseToJsonElement(resultStr) as? JsonObject }.getOrNull()
+        val resultObj = runCatching { LenientJson.parseToJsonElement(resultStr) as? JsonObject }.getOrNull()
         val errorNo = resultObj?.int("ErrorNO") ?: 0
         val dataStr = when (val dataEl = resultObj?.get("Data")) {
             null -> null
@@ -230,9 +227,7 @@ class ReplayApi {
             session.requireLogin()
 
             // 1) 换 sid
-            val (lts, lno) = freshTsNo()
-            val sid = exchangeSid("$BASE_URL/v1/app/login?${commonParams(lts, lno)}", session)
-            if (sid.isBlank()) throw ReplayException(100003, "换取回放登录态失败（sid 为空）")
+            val sid = loginSid(session)
 
             // 2) 调 get_play_url 换成可播放地址（注意：此接口必须用 GET，POST 返回 404）
             val (pts, pno) = freshTsNo()
@@ -257,10 +252,7 @@ class ReplayApi {
             session.requireLogin("缺少 360 登录凭据，请在「我的」退出后重新登录")
 
             // 1) 用网页 Q/T 换取小程序域的 sid
-            val (lts, lno) = freshTsNo()
-            val loginUrl = "$BASE_URL/v1/app/login?${commonParams(lts, lno)}"
-            val sid = exchangeSid(loginUrl, session)
-            if (sid.isBlank()) throw ReplayException(100003, "换取回放登录态失败（sid 为空）")
+            val sid = loginSid(session)
 
             // 2) 用 Q/T + sid 按天分页拉录像列表（每页 100 条，最多 6 页）
             val dateParam = toDashDate(date)
@@ -317,6 +309,14 @@ class ReplayApi {
         throw lastErr ?: ReplayException(-1, "回放接口请求失败")
     }
 
+    /** 用网页 Q/T 换取一次全新的 sid（不走缓存）；换取失败抛出 sid 失效错误码，便于上层提示重新登录。 */
+    private fun loginSid(session: Session): String {
+        val (lts, lno) = freshTsNo()
+        val sid = exchangeSid("$BASE_URL/v1/app/login?${commonParams(lts, lno)}", session)
+        if (sid.isBlank()) throw ReplayException(100003, "换取回放登录态失败（sid 为空）")
+        return sid
+    }
+
     private fun exchangeSid(url: String, session: Session): String {
         val emptyBody = "".toRequestBody(formMediaType)
         val request = Request.Builder().url(url).post(emptyBody).jws(session, sid = "", form = true).build()
@@ -358,27 +358,27 @@ class ReplayApi {
     /** 宽松递归解析事件，兼容老接口字段与小程序 tdata.video.url 格式。 */
     fun parseEvents(root: JsonElement): List<CloudEvent> {
         val out = LinkedHashMap<String, CloudEvent>()
-        walk(root) { obj ->
+        walkJson(root) { obj ->
             val td = obj["tdata"] as? JsonObject
             val vObj = (td?.get("video") ?: obj["video"]) as? JsonObject
 
-            val video = strField(obj, "videoUrl", "video_url", "playUrl", "play_url", "mp4Url", "url")
+            val video = firstString(obj, "videoUrl", "video_url", "playUrl", "play_url", "mp4Url", "url")
                 ?.takeIf { it.startsWith("http") || it.startsWith("//") }
                 ?: vObj?.str("url")?.takeIf { it.startsWith("http") || it.startsWith("//") }
-                ?: return@walk
+                ?: return@walkJson
 
             val imgObj = (td?.get("image") ?: obj["image"]) as? JsonObject
-            val thumb = strField(obj, "thumbUrl", "thumb_url", "imgUrl", "img_url", "picUrl", "pic_url", "coverUrl", "cover_url", "thumbnail")
+            val thumb = firstString(obj, "thumbUrl", "thumb_url", "imgUrl", "img_url", "picUrl", "pic_url", "coverUrl", "cover_url", "thumbnail")
                 ?.takeIf { it.startsWith("http") || it.startsWith("//") }
                 ?: imgObj?.str("url")
 
-            val timeRaw = strField(obj, "eventTime", "event_time", "startTime", "beginTime", "time", "date")
+            val timeRaw = firstString(obj, "eventTime", "event_time", "startTime", "beginTime", "time", "date")
                 ?: td?.str("ctime") ?: td?.str("ctime_ms")
-            val ms = parseTime(timeRaw) ?: return@walk
+            val ms = parseTime(timeRaw) ?: return@walkJson
 
-            val title = strField(obj, "eventName", "title", "content", "desc")
+            val title = firstString(obj, "eventName", "title", "content", "desc")
                 ?: td?.str("title") ?: "云录像"
-            val duration = (vObj?.int("duration") ?: strField(obj, "duration", "length")?.toIntOrNull() ?: 0)
+            val duration = (vObj?.int("duration") ?: firstString(obj, "duration", "length")?.toIntOrNull() ?: 0)
                 .let { if (it > 1000) it / 1000 else it }
 
             out.putIfAbsent(video, CloudEvent(
@@ -433,25 +433,17 @@ class ReplayApi {
 
     /** 带 jws 认证的 IoT GET 请求，返回解析后的 JSON 根对象。 */
     private fun iotGet(session: Session, path: String, query: String = ""): JsonObject = withSidRetry(session) {
-        iotGetOnce(session, path, query)
-    }
-
-    private fun iotGetOnce(session: Session, path: String, query: String): JsonObject {
         val sid = requireIotSid(session)
         val (pts, pno) = freshTsNo()
         val url = buildString {
             append(BASE_URL).append(path).append('?').append(commonParams(pts, pno))
             if (query.isNotBlank()) append('&').append(query)
         }
-        return executeJson(Request.Builder().url(url).jws(session, sid).build(), "接口")
+        executeJson(Request.Builder().url(url).jws(session, sid).build(), "接口")
     }
 
     /** 带 jws 认证的 IoT POST form 请求，返回解析后的 JSON 根对象。 */
     private fun iotPostForm(session: Session, path: String, form: String): JsonObject = withSidRetry(session) {
-        iotPostFormOnce(session, path, form)
-    }
-
-    private fun iotPostFormOnce(session: Session, path: String, form: String): JsonObject {
         val sid = requireIotSid(session)
         val (pts, pno) = freshTsNo()
         val url = "$BASE_URL$path?${commonParams(pts, pno)}"
@@ -459,7 +451,7 @@ class ReplayApi {
             .post(form.toRequestBody(formMediaType))
             .jws(session, sid, form = true)
             .build()
-        return executeJson(request, "接口", dataError("设备操作失败"))
+        executeJson(request, "接口", dataError("设备操作失败"))
     }
 
     /** 读取设备物模型属性（get_property）：返回 identifier → JsonElement。 */
@@ -470,7 +462,7 @@ class ReplayApi {
                 "product_key=${enc(productKey)}&device_name=${enc(deviceName)}",
             )
             val resultStr = (obj["data"] as? JsonObject)?.str("result").orEmpty()
-            runCatching { json.parseToJsonElement(resultStr) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+            runCatching { LenientJson.parseToJsonElement(resultStr) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
         }
 
     /**
@@ -560,23 +552,6 @@ class ReplayApi {
         }
         for (p in listOf("yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss", "yyyyMMddHHmmss")) {
             runCatching { SimpleDateFormat(p, Locale.CHINA).parse(t)?.time }.getOrNull()?.let { return it }
-        }
-        return null
-    }
-
-    private fun walk(element: JsonElement, visit: (JsonObject) -> Unit) {
-        when (element) {
-            is JsonObject -> { visit(element); element.values.forEach { walk(it, visit) } }
-            is JsonArray -> element.forEach { walk(it, visit) }
-            else -> Unit
-        }
-    }
-
-    private fun strField(obj: JsonObject, vararg keys: String): String? {
-        for (k in keys) {
-            val p = obj[k] as? JsonPrimitive ?: continue
-            val s = p.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-            return s
         }
         return null
     }

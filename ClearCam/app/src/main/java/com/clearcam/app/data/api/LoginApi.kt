@@ -156,20 +156,9 @@ class LoginApi {
     private fun buildSession(json: JSONObject): Session? {
         val rawS = json.optString("s")
         val pairs = LinkedHashMap<String, String>()
-        fun absorb(raw: String) {
-            raw.split(';', '&').forEach { part ->
-                val kv = part.trim()
-                val idx = kv.indexOf('=')
-                if (idx > 0) {
-                    val k = kv.substring(0, idx).trim()
-                    val v = kv.substring(idx + 1).trim()
-                    if (k.isNotEmpty() && v.isNotEmpty()) pairs.putIfAbsent(k, v)
-                }
-            }
-        }
         if (rawS.isNotBlank()) {
             val decoded = Uri.decode(rawS)
-            absorb(decoded)
+            pairs.putAllAbsent(parseCookiePairs(decoded, ";&"))
             // 顺手调用官方 setcookie 接口（如服务端通过 Set-Cookie 下发则进入 cookieJar）
             val setUrl = BASE.toHttpUrlOrNull()!!.newBuilder()
                 .addQueryParameter("o", "sso").addQueryParameter("m", "setcookie")
@@ -186,10 +175,9 @@ class LoginApi {
         jar.all().forEach { (k, v) -> if (v.isNotBlank()) pairs.putIfAbsent(k, v) }
         json.optString("qid").takeIf { it.isNotBlank() }?.let { pairs.putIfAbsent("qid", it) }
 
-        val q = pairs.entries.firstOrNull { it.key.equals("Q", true) }?.value.orEmpty()
-        val t = pairs.entries.firstOrNull { it.key.equals("T", true) }?.value.orEmpty()
-        val sid = pairs.entries.firstOrNull { it.key.equals("jia_web_sid", true) }?.value.orEmpty()
-            .ifBlank { pairs.entries.firstOrNull { it.key.equals("sid", true) }?.value.orEmpty() }
+        val q = pairs.cookieValue("Q")
+        val t = pairs.cookieValue("T")
+        val sid = pairs.cookieValue("jia_web_sid").ifBlank { pairs.cookieValue("sid") }
         if (q.isBlank() && t.isBlank()) return null
         if (sid.isNotBlank()) {
             pairs.putIfAbsent("jia_web_sid", sid)

@@ -88,47 +88,19 @@ fun SettingsScreen(
             Spacer(Modifier.height(18.dp))
             SectionLabel("外观")
             GroupCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(CC.teal.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = OfficialIcons.Eye,
-                            contentDescription = null,
-                            tint = CC.teal,
-                            modifier = Modifier.size(21.dp),
+                SettingRow(
+                    icon = OfficialIcons.Eye,
+                    iconTint = CC.teal,
+                    iconBg = CC.teal.copy(alpha = 0.12f),
+                    title = "护眼模式",
+                    summary = "低亮度暖纸底色，降低页面亮度与蓝光",
+                    trailing = {
+                        Switch(
+                            checked = config.eyeCare,
+                            onCheckedChange = onEyeCareChange,
                         )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "护眼模式",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = CC.textPrimary,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "低亮度暖纸底色，降低页面亮度与蓝光",
-                            fontSize = 12.sp,
-                            color = CC.textSecondary,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Switch(
-                        checked = config.eyeCare,
-                        onCheckedChange = onEyeCareChange,
-                    )
-                }
+                    },
+                )
             }
 
             Spacer(Modifier.height(18.dp))
@@ -207,12 +179,13 @@ private fun SettingRow(
     iconBg: Color,
     title: String,
     summary: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -246,11 +219,15 @@ private fun SettingRow(
             )
         }
         Spacer(Modifier.width(6.dp))
-        Icon(
-            imageVector = OfficialIcons.ChevronRight,
-            contentDescription = null,
-            tint = CC.textSecondary,
-            modifier = Modifier.size(22.dp),
-        )
+        if (trailing != null) {
+            trailing()
+        } else {
+            Icon(
+                imageVector = OfficialIcons.ChevronRight,
+                contentDescription = null,
+                tint = CC.textSecondary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }

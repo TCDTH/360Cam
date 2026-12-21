@@ -9,14 +9,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.clearcam.app.ui.theme.CC
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.Text
@@ -51,6 +55,20 @@ fun KeepScreenOn(enabled: Boolean) {
         onDispose { if (enabled) view.keepScreenOn = false }
     }
 }
+
+/**
+ * 输入框统一配色：青色描边、光标与主题文字色。
+ * @param unfocusedBorderColor 未聚焦描边色（默认分隔线色，部分输入框用透明描边）
+ */
+@Composable
+fun ccFieldColors(unfocusedBorderColor: Color = CC.divider): TextFieldColors =
+    OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = CC.teal,
+        unfocusedBorderColor = unfocusedBorderColor,
+        cursorColor = CC.teal,
+        focusedTextColor = CC.textPrimary,
+        unfocusedTextColor = CC.textPrimary,
+    )
 
 /** 错误占位，带重试按钮；可选第二个操作按钮（如「重新登录」）。 */
 @Composable

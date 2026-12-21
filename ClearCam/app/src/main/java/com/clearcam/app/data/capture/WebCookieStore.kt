@@ -1,6 +1,9 @@
 package com.clearcam.app.data.capture
 
 import android.webkit.CookieManager
+import com.clearcam.app.data.api.cookieValue
+import com.clearcam.app.data.api.parseCookiePairs
+import com.clearcam.app.data.api.putAllAbsent
 import com.clearcam.app.data.model.Session
 
 /**
@@ -25,22 +28,12 @@ object WebCookieStore {
         val pairs = LinkedHashMap<String, String>()
         COOKIE_URLS.forEach { url ->
             val raw = runCatching { manager.getCookie(url) }.getOrNull() ?: return@forEach
-            raw.split(";").forEach { part ->
-                val kv = part.trim()
-                val idx = kv.indexOf('=')
-                if (idx > 0) {
-                    val key = kv.substring(0, idx).trim()
-                    val value = kv.substring(idx + 1).trim()
-                    if (key.isNotEmpty() && value.isNotEmpty()) pairs.putIfAbsent(key, value)
-                }
-            }
+            pairs.putAllAbsent(parseCookiePairs(raw))
         }
         if (pairs.isEmpty()) return null
-        fun valueOf(name: String): String =
-            pairs.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value ?: ""
-        val q = valueOf("Q")
-        val t = valueOf("T")
-        val sid = valueOf("jia_web_sid")
+        val q = pairs.cookieValue("Q")
+        val t = pairs.cookieValue("T")
+        val sid = pairs.cookieValue("jia_web_sid")
         val raw = pairs.entries.joinToString("; ") { "${it.key}=${it.value}" }
         // 把 Cookie 写入 WebView 磁盘存储，保证重启后仍能恢复
         flush()

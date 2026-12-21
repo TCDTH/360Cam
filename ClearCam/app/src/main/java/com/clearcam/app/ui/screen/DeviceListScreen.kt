@@ -44,11 +44,11 @@ import com.clearcam.app.data.model.CameraDevice
 import com.clearcam.app.data.model.UiState
 import com.clearcam.app.ui.components.ErrorBox
 import com.clearcam.app.ui.components.OfficialIcons
+import com.clearcam.app.ui.components.PageHeader
 import com.clearcam.app.ui.components.rememberRemoteImage
 
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.Icon
-import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.Text
 
 /** 打开设备详情时默认停留的页签（对应官方「实时画面 / 云录像 / 卡录像」）。 */
@@ -73,28 +73,11 @@ fun DeviceListScreen(
             .background(CC.pageBg),
     ) {
         // 顶栏：官方首页标题
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "智慧生活",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = CC.textPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onRetry, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    imageVector = OfficialIcons.Reset,
-                    contentDescription = "刷新设备",
-                    tint = CC.textPrimary,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-        }
+        PageHeader(
+            title = "智慧生活",
+            onRefresh = onRetry,
+            refreshDescription = "刷新设备",
+        )
 
         when (state) {
             is UiState.Idle, is UiState.Loading -> Box(

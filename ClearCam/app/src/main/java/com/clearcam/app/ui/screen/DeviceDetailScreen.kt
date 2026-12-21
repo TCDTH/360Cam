@@ -34,13 +34,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -99,14 +97,16 @@ import com.clearcam.app.ui.components.NativeLivePlayer
 import com.clearcam.app.ui.components.OfficialIcons
 import com.clearcam.app.ui.components.CardReplayPanel
 import com.clearcam.app.ui.components.CloudReplaySurface
+import com.clearcam.app.ui.components.DayKeyFormat
+import com.clearcam.app.ui.components.EventThumbCard
+import com.clearcam.app.ui.components.RecentDaysBar
 import com.clearcam.app.ui.components.TalkButton
-import com.clearcam.app.ui.components.canLoadThumbUrl
+import com.clearcam.app.ui.components.ccFieldColors
 import com.clearcam.app.ui.components.findActivity
-import com.clearcam.app.ui.components.rememberRemoteImage
+import com.clearcam.app.ui.components.recentDays
 import com.clearcam.app.ui.theme.OfficialCallRed
 
 import io.github.suqi8.coui.kmp.basic.Button
-import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.Text
 import kotlinx.coroutines.Job
@@ -114,8 +114,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -849,13 +847,7 @@ fun DeviceDetailScreen(
                         singleLine = true,
                         placeholder = { Text("位置名称（1-6个字）", fontSize = 14.sp, color = CC.textHint) },
                         shape = RoundedCornerShape(24.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CC.teal,
-                            unfocusedBorderColor = CC.divider,
-                            cursorColor = CC.teal,
-                            focusedTextColor = CC.textPrimary,
-                            unfocusedTextColor = CC.textPrimary,
-                        ),
+                        colors = ccFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(12.dp))
@@ -1623,47 +1615,22 @@ private fun CloudReplayTab(
     onPlay: (List<CloudEvent>, Int) -> Unit,
 ) {
     val context = LocalContext.current
-    val dayFmt = remember { DateTimeFormatter.ofPattern("yyyyMMdd", Locale.US) }
-    val monthFmt = remember { DateTimeFormatter.ofPattern("MM-dd", Locale.US) }
-    val days = remember { (0..6).map { LocalDate.now().minusDays(it.toLong()) } }
+    val days = remember { recentDays() }
     var selectedDate by remember { mutableStateOf(days.first()) }
     var state by remember { mutableStateOf<UiState<List<CloudEvent>>>(UiState.Idle) }
     var reloadKey by remember { mutableIntStateOf(0) }
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
 
     LaunchedEffect(device.serial, selectedDate, reloadKey) {
-        viewModel.loadPlaybackEvents(device, dayFmt.format(selectedDate)) { state = it }
+        viewModel.loadPlaybackEvents(device, DayKeyFormat.format(selectedDate)) { state = it }
     }
 
     Column(modifier = Modifier.fillMaxSize().background(CC.pageBg)) {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(days.size) { idx ->
-                val day = days[idx]
-                val label = when (day) {
-                    days.first() -> "今天"
-                    days.getOrNull(1) -> "昨天"
-                    else -> day.format(monthFmt)
-                }
-                val selected = day == selectedDate
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) CC.teal else CC.cardBg)
-                        .clickable { selectedDate = day }
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 13.sp,
-                        color = if (selected) Color.White else CC.textPrimary,
-                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                    )
-                }
-            }
-        }
+        RecentDaysBar(
+            days = days,
+            selected = selectedDate,
+            onSelect = { selectedDate = it },
+        )
 
         when (val s = state) {
             is UiState.Idle, is UiState.Loading -> Box(
@@ -1724,63 +1691,18 @@ private fun CloudReplayTab(
 
 @Composable
 private fun ReplayRow(event: CloudEvent, timeText: String, onClick: () -> Unit) {
-    val thumb = rememberRemoteImage(event.thumbUrl.takeIf(::canLoadThumbUrl))
-    Card(cornerRadius = 12.dp, onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(108.dp)
-                    .height(64.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF2A2D30)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (thumb != null) {
-                    Image(
-                        bitmap = thumb,
-                        contentDescription = "录像缩略图",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Image(
-                        painter = painterResource(R.drawable.official_ic_play),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(Color.White),
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = event.typeLabel, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = CC.textPrimary)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = buildString {
-                        append(timeText)
-                        if (event.durationSec > 0) append(" · ${event.durationSec} 秒")
-                        if (event.videoUrl.isBlank()) append(" · 无录像")
-                    },
-                    color = CC.textSecondary,
-                    fontSize = 12.sp,
-                )
-            }
-            Box(
-                modifier = Modifier.size(34.dp).clip(CircleShape).background(CC.teal.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.official_ic_play),
-                    contentDescription = "播放",
-                    colorFilter = ColorFilter.tint(CC.teal),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-    }
+    EventThumbCard(
+        title = event.typeLabel,
+        subtitles = listOf(
+            buildString {
+                append(timeText)
+                if (event.durationSec > 0) append(" · ${event.durationSec} 秒")
+                if (event.videoUrl.isBlank()) append(" · 无录像")
+            },
+        ),
+        thumbUrl = event.thumbUrl,
+        onClick = onClick,
+    )
 }
 
 // ============================== 卡录像 ==============================

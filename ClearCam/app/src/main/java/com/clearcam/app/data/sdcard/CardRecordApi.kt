@@ -1,11 +1,14 @@
 package com.clearcam.app.data.sdcard
 
+import com.clearcam.app.data.api.parseCookiePairs
+import com.clearcam.app.data.api.putAllAbsent
 import com.clearcam.app.data.model.Session
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -66,19 +69,8 @@ class CardRecordApi {
     /** 组装接口 Cookie：保留网页登录原始 Cookie，并补一个 `sid` 别名（接口按 sid 校验 jia 会话）。 */
     fun buildCookie(session: Session): String {
         val pairs = LinkedHashMap<String, String>()
-        fun absorb(raw: String) {
-            raw.split(";").forEach { part ->
-                val kv = part.trim()
-                val idx = kv.indexOf('=')
-                if (idx > 0) {
-                    val k = kv.substring(0, idx).trim()
-                    val v = kv.substring(idx + 1).trim()
-                    if (k.isNotEmpty() && v.isNotEmpty()) pairs.putIfAbsent(k, v)
-                }
-            }
-        }
-        absorb(session.rawCookie.ifBlank { session.cookieHeader })
-        absorb(session.cookieHeader)
+        pairs.putAllAbsent(parseCookiePairs(session.rawCookie.ifBlank { session.cookieHeader }))
+        pairs.putAllAbsent(parseCookiePairs(session.cookieHeader))
         val webSid = pairs["jia_web_sid"].orEmpty().ifBlank { session.jiaWebSid }
         if (webSid.isNotBlank()) {
             pairs.putIfAbsent("jia_web_sid", webSid)
@@ -94,42 +86,23 @@ class CardRecordApi {
             .add("t", session.t)
             .add("version", "3")
             .build()
-        val request = Request.Builder()
-            .url("https://$host/app/getIpcList")
-            .header("Cookie", cookie)
-            .header("User-Agent", UA)
-            .header("Accept", "application/json, text/plain, */*")
-            .header("Referer", "https://my.jia.360.cn/web/myList")
-            .post(body)
-            .build()
-        client.newCall(request).execute().use { resp ->
-            val text = resp.body.string()
-            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}：${text.take(120)}")
-            val obj = runCatching { JSONObject(text) }.getOrElse {
-                throw IllegalStateException("返回非 JSON：${text.take(120)}")
-            }
-            val code = obj.optInt("errorCode", -1)
-            if (code != 0) {
-                val msg = obj.optString("errorMsg").ifBlank { "errorCode=$code" }
-                throw IllegalStateException(msg)
-            }
-            val arr = obj.optJSONArray("devices") ?: return emptyList()
-            val out = ArrayList<CardIpcInfo>()
-            for (i in 0 until arr.length()) {
-                val d = arr.optJSONObject(i) ?: continue
-                val p2p = d.optJSONObject("p2pInfo")
-                out.add(
-                    CardIpcInfo(
-                        sn = d.optString("sn"),
-                        title = d.optString("title"),
-                        model = d.optString("model"),
-                        playKey = p2p?.optString("playKey").orEmpty(),
-                        ukey = p2p?.optString("ukey").orEmpty(),
-                    ),
-                )
-            }
-            return out
+        val (_, obj) = postJson("https://$host/app/getIpcList", body, cookie, "getIpcList")
+        val arr = obj.optJSONArray("devices") ?: return emptyList()
+        val out = ArrayList<CardIpcInfo>()
+        for (i in 0 until arr.length()) {
+            val d = arr.optJSONObject(i) ?: continue
+            val p2p = d.optJSONObject("p2pInfo")
+            out.add(
+                CardIpcInfo(
+                    sn = d.optString("sn"),
+                    title = d.optString("title"),
+                    model = d.optString("model"),
+                    playKey = p2p?.optString("playKey").orEmpty(),
+                    ukey = p2p?.optString("ukey").orEmpty(),
+                ),
+            )
         }
+        return out
     }
 
     /**
@@ -155,7 +128,18 @@ class CardRecordApi {
 
     private fun requestRelayInfo(host: String, cookie: String, sn: String, timePointSec: Long, taskId: String): String {
         val url = "https://$host/app/playV2?sn=$sn&mode=1&timePoint=$timePointSec&taskid=$taskId&from=mpc_smart_har"
-        val body = "".toRequestBody(null)
+        val (text, obj) = postJson(url, "".toRequestBody(null), cookie, "playV2")
+        if (obj.optJSONArray("relay") == null && obj.optString("relayStream").isBlank()) {
+            throw IllegalStateException("playV2 未返回 relay 信息")
+        }
+        return text
+    }
+
+    /**
+     * POST 表单到官方接口，统一处理 HTTP 状态、JSON 解析与 errorCode 校验。
+     * 返回 (原始响应体, 解析结果)；原始响应体需原样回灌给原生 SDK。
+     */
+    private fun postJson(url: String, body: RequestBody, cookie: String, label: String): Pair<String, JSONObject> {
         val request = Request.Builder()
             .url(url)
             .header("Cookie", cookie)
@@ -168,17 +152,14 @@ class CardRecordApi {
             val text = resp.body.string()
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}：${text.take(120)}")
             val obj = runCatching { JSONObject(text) }.getOrElse {
-                throw IllegalStateException("playV2 返回非 JSON：${text.take(120)}")
+                throw IllegalStateException("$label 返回非 JSON：${text.take(120)}")
             }
             val code = obj.optInt("errorCode", -1)
             if (code != 0) {
                 val msg = obj.optString("errorMsg").ifBlank { "errorCode=$code" }
                 throw IllegalStateException(msg)
             }
-            if (obj.optJSONArray("relay") == null && obj.optString("relayStream").isBlank()) {
-                throw IllegalStateException("playV2 未返回 relay 信息")
-            }
-            return text
+            return text to obj
         }
     }
 

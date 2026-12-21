@@ -1,12 +1,12 @@
 package com.clearcam.app.data.capture
 
+import com.clearcam.app.data.api.LenientJson
+import com.clearcam.app.data.api.firstString
+import com.clearcam.app.data.api.walkJson
 import com.clearcam.app.data.model.CameraDevice
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 /**
  * 运行时网络捕获仓库。
@@ -48,7 +48,6 @@ class CaptureStore(private val maxEntries: Int = 200) {
     private val entries = ArrayDeque<Entry>()
     /** 从请求 URL 的 sn= 参数中提取到的真实设备 SN（去重、保序）。 */
     private val snFromUrls = LinkedHashSet<String>()
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     // HTML 解析热路径的正则全部预编译一次，避免每次解析重复构造。
     private val linkSnRegex = Regex("""(?:sn|serial|deviceSn)[=:]\s*["']?([0-9]{3,4}[A-Z][0-9A-Z]{8,16})""", RegexOption.IGNORE_CASE)
@@ -161,15 +160,15 @@ class CaptureStore(private val maxEntries: Int = 200) {
                 parseHtmlDevices(raw).forEach { found.putIfAbsent(it.serial, it) }
                 continue
             }
-            val element = runCatching { json.parseToJsonElement(raw) }.getOrNull() ?: continue
-            walk(element) { obj ->
+            val element = runCatching { LenientJson.parseToJsonElement(raw) }.getOrNull() ?: continue
+            walkJson(element) { obj ->
                 val sn = firstString(
                     obj, "sn", "serial", "device_sn", "deviceSn",
                     "deviceSerial", "device_serial", "sn_code", "camera_sn",
-                ) ?: return@walk
-                if (sn.isBlank() || sn.length < 4) return@walk
+                ) ?: return@walkJson
+                if (sn.isBlank() || sn.length < 4) return@walkJson
                 // 排除明显不是摄像机 SN 的值（纯数字短串、布尔文本等）
-                if (sn.equals("true", true) || sn.equals("false", true)) return@walk
+                if (sn.equals("true", true) || sn.equals("false", true)) return@walkJson
                 val name = firstString(
                     obj, "name", "device_name", "deviceName",
                     "alias", "nickname", "camera_name", "cameraName",
@@ -251,7 +250,7 @@ class CaptureStore(private val maxEntries: Int = 200) {
         }
         if (end < 0) return emptyList()
         val jsonText = raw.substring(bracket, end)
-        val arr = runCatching { json.parseToJsonElement(jsonText) }.getOrNull() as? JsonArray
+        val arr = runCatching { LenientJson.parseToJsonElement(jsonText) }.getOrNull() as? JsonArray
             ?: return emptyList()
         return arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
@@ -365,25 +364,5 @@ class CaptureStore(private val maxEntries: Int = 200) {
             }
             null
         }
-    }
-
-    private fun walk(element: JsonElement, visit: (JsonObject) -> Unit) {
-        when (element) {
-            is JsonObject -> {
-                visit(element)
-                element.values.forEach { walk(it, visit) }
-            }
-            is JsonArray -> element.forEach { walk(it, visit) }
-            else -> Unit
-        }
-    }
-
-    private fun firstString(obj: JsonObject, vararg keys: String): String? {
-        for (key in keys) {
-            val value = obj[key] as? JsonPrimitive ?: continue
-            val text = value.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-            if (text != null) return text
-        }
-        return null
     }
 }

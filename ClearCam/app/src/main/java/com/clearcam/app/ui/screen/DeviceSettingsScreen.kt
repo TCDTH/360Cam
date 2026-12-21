@@ -31,7 +31,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -65,6 +64,7 @@ import com.clearcam.app.data.api.strProp
 import com.clearcam.app.data.model.CameraDevice
 import com.clearcam.app.ui.AppViewModel
 import com.clearcam.app.ui.components.OfficialIcons
+import com.clearcam.app.ui.components.ccFieldColors
 import com.clearcam.app.ui.theme.OfficialCallRed
 
 import kotlinx.coroutines.launch
@@ -786,13 +786,7 @@ private fun SmartPowerPage(
                     placeholder = { Text("输入手机MAC地址", fontSize = 14.sp, color = CC.textHint) },
                     shape = RoundedCornerShape(8.dp),
                     isError = !macValid,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CC.teal,
-                        unfocusedBorderColor = Color.Transparent,
-                        cursorColor = CC.teal,
-                        focusedTextColor = CC.textPrimary,
-                        unfocusedTextColor = CC.textPrimary,
-                    ),
+                    colors = ccFieldColors(Color.Transparent),
                     trailingIcon = {
                         if (mac.isNotEmpty()) {
                             Icon(
@@ -1322,13 +1316,7 @@ private fun GroupPage(
                     singleLine = true,
                     placeholder = { Text("分组名称（1-12个字）", fontSize = 14.sp, color = CC.textHint) },
                     shape = RoundedCornerShape(8.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CC.teal,
-                        unfocusedBorderColor = CC.divider,
-                        cursorColor = CC.teal,
-                        focusedTextColor = CC.textPrimary,
-                        unfocusedTextColor = CC.textPrimary,
-                    ),
+                    colors = ccFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },

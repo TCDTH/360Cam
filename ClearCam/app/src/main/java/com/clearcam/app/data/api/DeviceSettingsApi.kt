@@ -49,7 +49,6 @@ object DeviceSettingsApi {
     // ---- 可选属性：部分固件不上报这些属性，仅当 get_property 返回了对应字段时才展示入口 ----
     const val P_PING_IP_OFF = "PingIPOffSwitch"
     const val P_PHONE_MAC_LIST = "PhoneMacInfoList"
-    const val P_WDR_SWITCH = "IpcWDRSwitch"
     const val P_HUMANOID_FILTER = "HumanoidFilter"
     const val P_FACE_RECON = "AiFaceReconSwitch"
     const val P_PTZ_TRACKING = "PtzMotionTracking"
