@@ -102,6 +102,9 @@ fun CloudReplaySurface(
     // 控制区显隐：播放中自动隐藏、点画面唤出；隐藏时保留控制区高度，布局不跳动
     var controlsVisible by remember { mutableStateOf(true) }
 
+    // 播放中保持屏幕常亮；暂停 / 播完 / 退到后台 / 退出回放时恢复系统息屏时间
+    KeepScreenOn(playing)
+
     // 生命周期：应用退到后台立即暂停（否则 VideoView 的 MediaPlayer 会在后台继续出声）
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {

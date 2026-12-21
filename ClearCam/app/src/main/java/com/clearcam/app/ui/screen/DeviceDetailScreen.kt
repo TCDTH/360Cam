@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect as AndroidRect
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.PixelCopy
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -91,6 +92,7 @@ import com.clearcam.app.data.sdcard.CardRecordTarget
 import com.clearcam.app.data.store.DownloadStore
 import com.clearcam.app.ui.AppViewModel
 import com.clearcam.app.ui.components.ErrorBox
+import com.clearcam.app.ui.components.KeepScreenOn
 import com.clearcam.app.ui.components.NativeLivePlayer
 import com.clearcam.app.ui.components.OfficialIcons
 import com.clearcam.app.ui.components.CardReplayPanel
@@ -151,6 +153,8 @@ fun DeviceDetailScreen(
     var videoBounds by remember { mutableStateOf<AndroidRect?>(null) }
     // 实时画面当前 LIVE 会话 id：对讲必须复用同一会话，才能命中 relay_viewer 发送麦克风音频
     var liveSessionId by remember { mutableStateOf<String?>(null) }
+    // 直播悬浮层是否可见（由 LiveVideoArea 的单击显隐逻辑同步）：控制右上角设置齿轮与中心全屏按钮一起出现/隐藏
+    var liveOverlayVisible by remember { mutableStateOf(false) }
 
     // ---------- 云台（PTZ）状态：复位校准 / 方向短按单步 & 长按持续 / 位置收藏 ----------
     val ptzScope = rememberCoroutineScope()
@@ -615,29 +619,43 @@ fun DeviceDetailScreen(
                         onSessionReady = { liveSessionId = it },
                         talkSessionId = liveSessionId,
                         onCallActiveChanged = { inCall = it },
+                        onOverlayVisibleChange = { liveOverlayVisible = it },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                // 左上角返回（官方样式：白色 < 叠在画面上）；回放时先退出回放
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x66000000))
-                        .clickable(onClick = { if (cloudPlay != null) exitCloudPlay() else onBack() }),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = OfficialIcons.Back,
-                        contentDescription = "返回",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
+                // 左上角返回（官方样式：白色 < 叠在画面上）；回放时先退出回放。
+                // 实时画面时与中心全屏按钮、右上角齿轮共用悬浮显隐逻辑（单击画面唤出，2 秒自动隐藏或再次单击隐藏）；
+                // 云录像回放没有悬浮层，返回按钮常驻以便退出回放。
+                if (cloudPlay != null || liveOverlayVisible) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x66000000))
+                            .clickable(onClick = {
+                                if (cloudPlay != null) {
+                                    exitCloudPlay()
+                                } else {
+                                    liveOverlayVisible = false
+                                    Log.i("LiveOverlay", "back -> exit live")
+                                    onBack()
+                                }
+                            }),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = OfficialIcons.Back,
+                            contentDescription = "返回",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
-                // 右上角设置入口（对齐官方：齿轮 → 设备设置页）
-                if (cloudPlay == null) {
+                // 右上角设置入口（对齐官方：齿轮 → 设备设置页）：与中心全屏按钮共用悬浮显隐逻辑
+                // （单击画面唤出，2 秒无操作或再次单击画面隐藏）
+                if (cloudPlay == null && liveOverlayVisible) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -645,7 +663,11 @@ fun DeviceDetailScreen(
                             .size(36.dp)
                             .clip(CircleShape)
                             .background(Color(0x66000000))
-                            .clickable { showDeviceSettings = true },
+                            .clickable {
+                                liveOverlayVisible = false
+                                Log.i("LiveOverlay", "gear -> open device settings")
+                                showDeviceSettings = true
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -1261,10 +1283,14 @@ private fun LiveVideoArea(
     onSessionReady: (String?) -> Unit = {},
     talkSessionId: String? = null,
     onCallActiveChanged: (Boolean) -> Unit = {},
+    onOverlayVisibleChange: (Boolean) -> Unit = {},
 ) {
     val density = LocalDensity.current
     var statusText by remember { mutableStateOf<String?>("正在获取直播地址…") }
     var playError by remember { mutableStateOf<String?>(null) }
+
+    // 实时画面播放中保持屏幕常亮；离线 / 播放失败 / 退出实时画面（切卡录像页、离开详情页）时恢复系统息屏时间
+    KeepScreenOn(device.online && playError == null)
 
     // 画面放大（1x~3x）：双击以点击点为中心放大/还原、双指缩放/拖动，或全屏按钮；平移限制在画面范围内
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -1369,8 +1395,16 @@ private fun LiveVideoArea(
     LaunchedEffect(showFullscreenButton, interactionSeq) {
         if (showFullscreenButton) {
             delay(2000)
+            Log.i("LiveOverlay", "auto-hide fullscreen=$fullscreen")
             showFullscreenButton = false
         }
+    }
+
+    // 悬浮层显隐同步给外层：右上角设置齿轮与中心全屏按钮共用同一套显隐逻辑
+    // （单击画面唤出、2 秒自动隐藏、再次单击隐藏）；画面区销毁（切页签/进回放/离开页面）时复位。
+    LaunchedEffect(showFullscreenButton) { onOverlayVisibleChange(showFullscreenButton) }
+    DisposableEffect(Unit) {
+        onDispose { onOverlayVisibleChange(false) }
     }
 
     BoxWithConstraints(
@@ -1403,8 +1437,10 @@ private fun LiveVideoArea(
                         msg.startsWith("gesture ") -> {
                             interactionSeq++
                             if (msg == "gesture tap") {
-                                // 非全屏：唤出中心全屏按钮；全屏：唤出中心退出全屏按钮 + 底部控制栏
-                                showFullscreenButton = true
+                                // 非全屏：单击唤出中心全屏按钮；全屏：唤出中心退出全屏按钮 + 底部控制栏。
+                                // 悬浮层已显示时再次单击画面则隐藏（切换），而不是重置 2 秒计时。
+                                showFullscreenButton = !showFullscreenButton
+                                Log.i("LiveOverlay", "tap -> ${if (showFullscreenButton) "shown" else "hidden"} fullscreen=$fullscreen")
                             } else {
                                 handleGesture(msg)
                             }
@@ -1483,6 +1519,7 @@ private fun LiveVideoArea(
                     .background(Color(0x66000000))
                     .clickable {
                         showFullscreenButton = false
+                        Log.i("LiveOverlay", "center button -> toggle fullscreen (from=$fullscreen)")
                         onToggleFullscreen()
                     },
                 contentAlignment = Alignment.Center,

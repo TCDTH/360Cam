@@ -483,6 +483,9 @@ fun CardReplayPanel(
         }
     }
 
+    // 卡录像播放中保持屏幕常亮；暂停 / 播完 / 退到后台 / 退出卡录像页时恢复系统息屏时间
+    KeepScreenOn(state.prepared.value && !state.paused.value && state.error.value == null)
+
     Box(modifier = modifier.fillMaxSize().background(CC.pageBg)) {
         val pieces = state.pieces.value
         val current = pieces.getOrNull(state.currentIndex.value)
@@ -753,12 +756,16 @@ fun CardReplayPanel(
                         Icon(Icons.Filled.SkipPrevious, contentDescription = "上一段", tint = CC.teal)
                     }
                     IconButton(onClick = {
-                        if (current == null) return@IconButton
+                        // 只要播放器已就绪即可暂停/继续：不能以 current != null 为前提，
+                        // 否则 SDK 时间轴缺失（走 seenPieces 兜底）时暂停按钮点了没反应。
+                        if (!state.prepared.value) return@IconButton
                         if (state.paused.value) {
                             val rc = session.resume()
+                            Log.i(TAG, "resume rc=$rc")
                             if (rc == 0) state.paused.value = false else state.error.value = "恢复播放失败（返回 $rc）"
                         } else {
                             val rc = session.pause()
+                            Log.i(TAG, "pause rc=$rc")
                             if (rc == 0) state.paused.value = true else state.error.value = "暂停失败（返回 $rc）"
                         }
                     }) {

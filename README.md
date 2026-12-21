@@ -2,7 +2,7 @@
 
 用 Jetpack Compose + COUI 实现的第三方 360 摄像机客户端（包名 `com.clearcam.app`），只保留查看自己的摄像机所需的功能：登录、设备列表、实时预览、云录像、卡录像、事件、语音对讲、常看位置（云台收藏）与护眼模式，不含广告、会员弹窗、商城与推荐流。
 
-> 当前版本：**v1.8**（versionCode 73），目标 ABI `arm64-v8a`。
+> 当前版本：**v1.8.5**（versionCode 78），目标 ABI `arm64-v8a`。
 
 ## 下载
 
@@ -10,6 +10,7 @@
 
 | 版本 | 安装包 | 大小 | SHA-256 |
 | --- | --- | --- | --- |
+| v1.8.5 | [360Cam-v1.8.5.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8.5/360Cam-v1.8.5.apk) | 25.5 MB | `44f4518d39d78e5a60801d819f61e47b67eadacbbb8e7ffd33144759d5a7f965` |
 | v1.8 | [360Cam-v1.8.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8/360Cam-v1.8.apk) | 25.5 MB | `f9b9b43f74735059f39faaa14d75982dd12daba3704820853bd6aa864a2201c8` |
 
 > APK 使用 debug keystore 签名，仅供个人学习研究使用。
@@ -38,7 +39,8 @@
 
 - **账号登录**：复刻 360 passport 流程，支持账号密码、图形验证码、78502 二次验证自动转官方 H5 登录，Cookie 持久化与冷启动自动恢复
 - **设备列表**：`/web/myList` 拉取设备并缓存，离线可看缓存
-- **实时预览**：`/app/playV2` 取流 → 本地同源中继 → WebView 内嵌 QhwwPlayer 解密播放；悬浮小窗与全屏切换
+- **实时预览**：`/app/playV2` 取流 → 本地同源中继 → WebView 内嵌 QhwwPlayer 解密播放；悬浮小窗与全屏切换；单击画面唤出中心全屏按钮、左上返回、右上设置，再次单击或 2 秒后自动隐藏
+- **播放常亮**：实时预览、云录像与卡录像播放期间保持屏幕常亮，暂停、播完或退出播放后恢复系统设置的息屏时间
 - **卡录像**：官方 `liblocalserver.so` + GodSees P2P 回灌授权，24 小时时间轴拖动、录像片段列表与日期切换
 - **事件（云录像）**：按天分页拉取云端事件，换预签名 URL 交系统播放器播放
 - **语音对讲**：`QHVCRTCClient` 双向 RTC 对讲
@@ -62,7 +64,7 @@ zipalign -p -f 4 app/build/outputs/apk/release/withrtc.apk app/build/outputs/apk
 
 # 3) 签名（示例使用本机 debug keystore）
 apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --key-pass pass:android \
-  --ks-key-alias androiddebugkey --out 360Cam-v1.8.apk app/build/outputs/apk/release/aligned.apk
+  --ks-key-alias androiddebugkey --out 360Cam-v1.8.5.apk app/build/outputs/apk/release/aligned.apk
 ```
 
 - debug APK 不含 `rtc_extra.dex`，无法测试对讲；
