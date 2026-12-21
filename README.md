@@ -2,7 +2,7 @@
 
 用 Jetpack Compose + COUI 实现的第三方 360 摄像机客户端（包名 `com.clearcam.app`），只保留查看自己的摄像机所需的功能：登录、设备列表、实时预览、云录像、卡录像、事件、语音对讲、常看位置（云台收藏）与护眼模式，不含广告、会员弹窗、商城与推荐流。
 
-> 当前版本：**v1.8.6**（versionCode 79），目标 ABI `arm64-v8a`。
+> 当前版本：**v1.8.7**（versionCode 80），目标 ABI `arm64-v8a`。
 
 ## 下载
 
@@ -10,6 +10,7 @@
 
 | 版本 | 安装包 | 大小 | SHA-256 |
 | --- | --- | --- | --- |
+| v1.8.7 | [360Cam-v1.8.7.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8.7/360Cam-v1.8.7.apk) | 25.5 MB | `169c10dd2a5afbb86c66b08f52d371065b7e415e3942535983d1a69b9afdbbb5` |
 | v1.8.6 | [360Cam-v1.8.6.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8.6/360Cam-v1.8.6.apk) | 25.5 MB | `9fec848a4f01a86e52619b6a97cca1f7181a6b07e32c46b001349261b7af3b5f` |
 | v1.8 | [360Cam-v1.8.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8/360Cam-v1.8.apk) | 25.5 MB | `f9b9b43f74735059f39faaa14d75982dd12daba3704820853bd6aa864a2201c8` |
 
@@ -64,7 +65,7 @@ zipalign -p -f 4 app/build/outputs/apk/release/withrtc.apk app/build/outputs/apk
 
 # 3) 签名（示例使用本机 debug keystore）
 apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --key-pass pass:android \
-  --ks-key-alias androiddebugkey --out 360Cam-v1.8.6.apk app/build/outputs/apk/release/aligned.apk
+  --ks-key-alias androiddebugkey --out 360Cam-v1.8.7.apk app/build/outputs/apk/release/aligned.apk
 ```
 
 - debug APK 不含 `rtc_extra.dex`，无法测试对讲；

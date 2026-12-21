@@ -112,7 +112,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun loadCaptcha(url: String): Bitmap? = loginApi.loadCaptcha(url)
 
-    fun saveSession(session: Session) = viewModelScope.launch { repository.saveSession(session) }
+    fun saveSession(session: Session) = viewModelScope.launch {
+        // 换了登录态后旧通道参数里的 playCookie 可能已失效，清掉缓存让下次重新获取
+        targetCache.clear()
+        productKeyCache.clear()
+        repository.saveSession(session)
+    }
 
     /** WebView 捕获到一条响应时调用。 */
     fun onCaptured(url: String, body: String) = repository.onCaptured(url, body)
@@ -307,6 +312,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private companion object {
-        const val TARGET_CACHE_MS = 10 * 60 * 1000L
+        // 首页预热缓存有效期：设备通道参数（playKey/ukey/productId）基本固定，
+        // 拉长到 30 分钟避免用户在首页停留超过 10 分钟后进直播又要现拉两次接口（首帧多等 ~0.5~1s）。
+        const val TARGET_CACHE_MS = 30 * 60 * 1000L
     }
 }

@@ -13,8 +13,8 @@ android {
         minSdk = 26
         targetSdk = 34
         // 小版本号随每次修复递增，设置页「关于」与直播日志首行会显示，便于区分安装的包
-        versionCode = 79
-        versionName = "1.8.6"
+        versionCode = 80
+        versionName = "1.8.7"
         // QHVC/GodSees SDK 的 .so 是包体大头（libqhffmpeg.so 单个 20MB），
         // 只保留 arm64-v8a：2019 年后的设备与 x86_64 模拟器（ARM 转译）均覆盖，
         // 去掉 armeabi-v7a 重复的一整套可省约 20MB+。

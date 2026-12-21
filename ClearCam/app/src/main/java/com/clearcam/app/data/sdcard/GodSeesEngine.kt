@@ -345,6 +345,8 @@ class GodSeesCardSession(
     private val relayDedupLock = Any()
     private var lastRelayTimePoint = -1L
     private var lastRelayAtMs = 0L
+    /** playV2 失败后的快速重试计数（按 timePoint），最多重试 3 次。 */
+    private val relayFailures = ConcurrentHashMap<Long, Int>()
 
     private inline fun emit(crossinline e: () -> Event) {
         main.post { if (!destroyed) onEvent(e()) }
@@ -554,6 +556,7 @@ class GodSeesCardSession(
                         )
                         Log.i(TAG, "playV2 ok -> setSessionRelevanceInfo rc=$rc json=${json.take(240)}")
                         if (rc == 0) {
+                            relayFailures.remove(timePoint)
                             synchronized(relayDedupLock) {
                                 lastRelayTimePoint = timePoint
                                 lastRelayAtMs = SystemClock.elapsedRealtime()
@@ -573,7 +576,21 @@ class GodSeesCardSession(
                         }
                     },
                     onFailure = { t ->
-                        Log.e(TAG, "playV2 获取 relay 失败: ${t.message}")
+                        // 域名解析抖动 / 瞬时网络失败很常见：立即按 0.6s、1.2s、1.8s 退避重试，
+                        // 不再等下次水滴 play 命令（实测可能隔 20~30s 才来，表现为首帧卡很久）。
+                        val fails = (relayFailures[timePoint] ?: 0) + 1
+                        if (!destroyed && fails <= 3) {
+                            relayFailures[timePoint] = fails
+                            val retryDelay = 600L * fails
+                            Log.w(TAG, "playV2 获取 relay 失败（${t.message}），${retryDelay}ms 后第 $fails 次重试 timePoint=$timePoint")
+                            relayScope.launch {
+                                delay(retryDelay)
+                                if (!destroyed) injectRelay(timePoint)
+                            }
+                        } else {
+                            relayFailures.remove(timePoint)
+                            Log.e(TAG, "playV2 获取 relay 失败: ${t.message}")
+                        }
                     },
                 )
             } catch (t: Throwable) {

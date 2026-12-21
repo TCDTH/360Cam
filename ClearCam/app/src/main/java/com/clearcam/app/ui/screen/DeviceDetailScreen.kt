@@ -1450,8 +1450,12 @@ private fun LiveVideoArea(
                                 handleGesture(msg)
                             }
                         }
-                        // 播放器状态/错误事件
-                        msg.startsWith("evt play") || msg.startsWith("evt ready") -> {
+                        // 播放器状态/错误事件：evt ready 只代表播放器就绪，缓冲提示保留到首帧 evt play 才清除
+                        msg.startsWith("evt ready") -> {
+                            playError = null
+                            statusText = "正在缓冲画面…"
+                        }
+                        msg.startsWith("evt play") -> {
                             statusText = null
                             playError = null
                         }

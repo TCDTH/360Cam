@@ -1,6 +1,7 @@
 package com.clearcam.app.ui.components
 
 import android.annotation.SuppressLint
+import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
@@ -152,6 +153,7 @@ fun NativeLivePlayer(
             onDispose {}
         } else {
             var player: QHVCPlayer? = null
+            val createdAt = SystemClock.elapsedRealtime()
             try {
                 // 必须在 QHVCSdk.init 成功后再构造（否则 mListenerInfo 未初始化）。
                 val p = QHVCPlayer(context)
@@ -162,8 +164,9 @@ fun NativeLivePlayer(
                     tag = TAG,
                     displayProvider = { displayState.value },
                     onPrepared = {
+                        // 只表示「播放器已就绪」，不当作画面已出：首帧由 onFirstVideoFrame / onInfo 通知，
+                        // 避免数据还没到时先清掉缓冲提示出现长时间黑屏（看起来像卡住了）。
                         latestOnEvent("evt ready")
-                        latestOnEvent("evt play")
                     },
                     onError = { what, extra1, extra2 ->
                         latestOnEvent("evt error $what/$extra1/$extra2")
@@ -182,7 +185,10 @@ fun NativeLivePlayer(
                     sid = s.sessionId,
                     playerProvider = { playerState.value },
                     logEvery = 200,
-                    onFirstFrame = { latestOnEvent("evt play") },
+                    onFirstVideoFrame = {
+                        Log.i(TAG, "first video frame after ${SystemClock.elapsedRealtime() - createdAt}ms")
+                        latestOnEvent("evt play")
+                    },
                 )
                 if (p.playerId != 0L) {
                     Log.i(TAG, "player ready pid=${p.playerId}")

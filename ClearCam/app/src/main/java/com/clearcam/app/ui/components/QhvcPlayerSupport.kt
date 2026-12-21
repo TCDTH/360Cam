@@ -72,15 +72,17 @@ internal fun installQhvcPlayerCallbacks(
 /**
  * 安装 GodSees 全局帧回调钩子：按会话 id 过滤，把外部解码帧 writeStream 进 QHVCPlayer。
  * 注意：GodSees 帧回调是全局单钩子，dispose 时必须调用 GodSees.setFrameDataHook(null) 清理。
+ * [onFirstVideoFrame] 只在首个视频帧（type=1）写入时回调一次，音频帧（type=3）不会提前触发。
  */
 internal fun installFrameDataHook(
     tag: String,
     sid: String,
     playerProvider: () -> QHVCPlayer?,
     logEvery: Int,
-    onFirstFrame: () -> Unit = {},
+    onFirstVideoFrame: () -> Unit = {},
 ) {
     var frameNo = 0
+    var videoNotified = false
     GodSees.setFrameDataHook { frameSid, type, ptr, len, pts, dts, flag, ctx ->
         val pl = playerProvider()
         if (frameSid != sid || pl == null) {
@@ -93,7 +95,10 @@ internal fun installFrameDataHook(
             if (frameNo <= 3 || frameNo % logEvery == 0) {
                 Log.i(tag, "writeStream #$frameNo type=$type len=$len pid=${pl.playerId} ctx=$ctx rc=$rc")
             }
-            if (frameNo == 1) onFirstFrame()
+            if (!videoNotified && type == 1) {
+                videoNotified = true
+                onFirstVideoFrame()
+            }
             rc
         }
     }
