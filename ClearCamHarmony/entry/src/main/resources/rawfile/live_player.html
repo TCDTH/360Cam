@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>ClearCam Live</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #container {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    /* 由原生端绘制加载态 / 错误态 / 顶部按钮，隐藏播放器自带控制条 */
+    #container .qhww-controlbar,
+    #container .qhww-status-loading,
+    #container .qhww-poster {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+<div id="container"></div>
+<!-- 官方 Web 播放器（与 my.jia.360.cn 控制台页面同一地址，内含 libffmpeg 解密 WASM 加载逻辑） -->
+<script src="https://s4.ssl.qhres2.com/static/878ef34244c2b1d0.js"></script>
+<script>
+(function () {
+  var player = null;
+  var startSeq = 0;
+
+  function bridge(state, msg) {
+    try {
+      if (window.ccBridge && typeof window.ccBridge.onState === 'function') {
+        window.ccBridge.onState(String(state), String(msg === undefined || msg === null ? '' : msg));
+      }
+    } catch (e) {
+      // 桥接不可用时忽略
+    }
+  }
+
+  function errText(e) {
+    if (!e) {
+      return '播放器错误';
+    }
+    if (typeof e === 'string') {
+      return e;
+    }
+    if (e.message) {
+      return String(e.message);
+    }
+    if (e.msg) {
+      return String(e.msg);
+    }
+    if (e.info) {
+      return String(e.info);
+    }
+    try {
+      return JSON.stringify(e).slice(0, 160);
+    } catch (x) {
+      return '播放器错误';
+    }
+  }
+
+  function destroyPlayer() {
+    if (player) {
+      var p = player;
+      player = null;
+      try {
+        p.destroy();
+      } catch (e) {
+        // 忽略销毁异常
+      }
+    }
+  }
+
+  window.ccStop = function () {
+    startSeq++;
+    destroyPlayer();
+  };
+
+  window.ccSetMuted = function (muted) {
+    try {
+      if (player) {
+        player.volume = muted ? 0 : 0.6;
+      }
+    } catch (e) {
+      // 忽略音量设置异常
+    }
+  };
+
+  window.ccStart = function (cfg) {
+    startSeq++;
+    var seq = startSeq;
+    destroyPlayer();
+    bridge('loading', '');
+
+    var tries = 0;
+    function boot() {
+      if (seq !== startSeq) {
+        return;
+      }
+      if (typeof window.QhwwPlayer === 'undefined') {
+        tries++;
+        if (tries <= 20) {
+          setTimeout(boot, 500);
+        } else {
+          bridge('error', '播放器脚本加载失败，请检查网络后重试');
+        }
+        return;
+      }
+      if (!cfg || !cfg.src) {
+        bridge('error', '直播地址为空');
+        return;
+      }
+      try {
+        player = new window.QhwwPlayer({
+          autoplay: true,
+          container: '#container',
+          isLive: true,
+          keyType: 0,
+          key: cfg.key || '',
+          src: cfg.src,
+          controls: false,
+          logLevel: 0,
+          volume: cfg.muted ? 0 : 0.6,
+          // 与官方控制台 mylist.js 一致的低延迟参数
+          minDecoderBufferSize: 1,
+          waitingPcmDur: 50,
+          waitingYuvNum: 1,
+          delayTimeLimit: 1000,
+          lowpassFrequencyVal: 2000,
+          resample: 1
+        });
+        player.on({
+          ready: function () {
+            if (seq === startSeq) {
+              bridge('ready', '');
+            }
+          },
+          playing: function () {
+            if (seq === startSeq) {
+              bridge('playing', '');
+            }
+          },
+          error: function (e) {
+            if (seq === startSeq) {
+              bridge('error', errText(e));
+            }
+          },
+          stop: function () {
+            if (seq === startSeq && player) {
+              bridge('error', '播放已停止');
+            }
+          }
+        });
+      } catch (e) {
+        bridge('error', errText(e));
+      }
+    }
+    boot();
+  };
+
+  window.addEventListener('load', function () {
+    if (typeof window.QhwwPlayer === 'undefined') {
+      // 由 ccStart 的轮询兜底上报，这里只做标记
+      window.__ccPlayerScriptMissing = true;
+    }
+  });
+  document.addEventListener('contextmenu', function (e) {
+    e.preventDefault();
+  });
+})();
+</script>
+</body>
+</html>
