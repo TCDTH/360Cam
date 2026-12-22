@@ -143,6 +143,9 @@ fun DeviceDetailScreen(
     val activity = remember(context) { context.findActivity() }
     val rootView = LocalView.current
     var liveFullscreen by remember { mutableStateOf(false) }
+    // 卡录像全屏：与实时画面共用横屏/系统栏逻辑，但状态分开，避免切页签时串台
+    var cardFullscreen by remember { mutableStateOf(false) }
+    val anyFullscreen = liveFullscreen || cardFullscreen
     var tab by remember { mutableIntStateOf(initialTab.ordinal) } // 0=实时画面 1=云录像 2=卡录像
     var muted by remember { mutableStateOf(false) }
     // 通话模式下实时预览播放器强制静音：声音由 RTC 通道（WebRTC 远端音轨）输出，避免双路回声
@@ -221,8 +224,8 @@ fun DeviceDetailScreen(
     }
 
     fun toggleFullscreen() {
-        val next = !liveFullscreen
-        liveFullscreen = next
+        val next = !anyFullscreen
+        if (tab == 2) cardFullscreen = next else liveFullscreen = next
         activity?.requestedOrientation = if (next) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
@@ -496,8 +499,9 @@ fun DeviceDetailScreen(
     }
 
     BackHandler {
-        if (liveFullscreen) {
+        if (anyFullscreen) {
             liveFullscreen = false
+            cardFullscreen = false
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else if (cloudPlay != null) {
             exitCloudPlay()
@@ -523,12 +527,12 @@ fun DeviceDetailScreen(
         }
     }
 
-    // 全屏直播时隐藏状态栏/导航栏，退出时恢复
-    DisposableEffect(liveFullscreen) {
+    // 全屏播放（直播 / 卡录像）时隐藏状态栏/导航栏，退出时恢复
+    DisposableEffect(anyFullscreen) {
         val window = activity?.window
         if (window != null) {
             val controller = WindowCompat.getInsetsController(window, rootView)
-            if (liveFullscreen) {
+            if (anyFullscreen) {
                 controller.hide(WindowInsetsCompat.Type.systemBars())
                 controller.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -570,12 +574,12 @@ fun DeviceDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(CC.pageBg)
-                .statusBarsPadding(),
+                .then(if (cardFullscreen) Modifier else Modifier.statusBarsPadding()),
         ) {
             // ---------- 顶部画面 ----------
             // 卡录像页签不渲染直播画面：GodSees 全局帧钩子只有一处，直播与卡录像并存会
             // 抢占帧导致卡录像黑屏（见交接文档 L5）。卡录像面板自带画面区，占满本页内容。
-            if (tab != 2) {
+            if (tab != 2 && !cardFullscreen) {
             // 云录像回放：顶部块不再强制 16:9 —— 画面 16:9 + 其下方独立控制区（细进度条 + 小按钮），
             // 控件不遮挡画面；实时画面仍是纯 16:9。
             val cloudNow = cloudPlay
@@ -702,7 +706,7 @@ fun DeviceDetailScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable {
-                                    if (liveFullscreen) toggleFullscreen()
+                                    if (anyFullscreen) toggleFullscreen()
                                     if (cloudPlay != null && tab != index) exitCloudPlay()
                                     tab = index
                                 }
@@ -733,14 +737,14 @@ fun DeviceDetailScreen(
                         .background(CC.divider),
                 )
             }
-            if (tab != 2) tabsBar()
+            if (tab != 2 && !cardFullscreen) tabsBar()
 
             // ---------- 页签内容 ----------
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .then(if (tab == 2) Modifier.navigationBarsPadding() else Modifier),
+                    .then(if (tab == 2 && !cardFullscreen) Modifier.navigationBarsPadding() else Modifier),
             ) {
                 when (tab) {
                     0 -> LiveControlPanel(
@@ -765,13 +769,15 @@ fun DeviceDetailScreen(
                         viewModel = viewModel,
                         headerSlot = tabsBar,
                         onBack = onBack,
+                        fullscreen = cardFullscreen,
+                        onToggleFullscreen = { toggleFullscreen() },
                     )
                 }
             }
 
             // ---------- 底部图标栏：拍照 / 通话 / 声音（卡录像时隐藏；已去除录像入口，卡录像从顶部页签进入） ----------
             // 三个功能按钮（休眠 / 巡航 / 常看位置）在控制区，三项均分空间。
-            if (tab != 2) Row(
+            if (tab != 2 && !cardFullscreen) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(CC.barBg)
@@ -1713,6 +1719,8 @@ private fun CardReplayTab(
     viewModel: AppViewModel,
     headerSlot: @Composable () -> Unit = {},
     onBack: () -> Unit = {},
+    fullscreen: Boolean = false,
+    onToggleFullscreen: () -> Unit = {},
 ) {
     var preparing by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -1747,6 +1755,8 @@ private fun CardReplayTab(
             modifier = Modifier.fillMaxSize(),
             headerSlot = headerSlot,
             onBack = onBack,
+            fullscreen = fullscreen,
+            onToggleFullscreen = onToggleFullscreen,
         )
 
         preparing -> Column(

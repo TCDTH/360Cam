@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -156,9 +157,21 @@ fun CardReplayPanel(
     /** 详情页注入的页签栏（实时画面 / 云录像 / 卡录像），渲染在画面与控制区之间。 */
     headerSlot: @Composable () -> Unit = {},
     onBack: () -> Unit = {},
+    /** 全屏横屏：只保留画面 + 悬浮退出全屏按钮 + 右下角录制按钮。 */
+    fullscreen: Boolean = false,
+    onToggleFullscreen: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val state = remember { OnlineState() }
+    // 单击画面唤出中心全屏按钮：2 秒无操作自动隐藏，再次单击画面则隐藏（与实时画面同一套规则）
+    var showFullscreenButton by remember { mutableStateOf(false) }
+    LaunchedEffect(showFullscreenButton) {
+        if (showFullscreenButton) {
+            delay(2000)
+            showFullscreenButton = false
+        }
+    }
+    LaunchedEffect(fullscreen) { showFullscreenButton = false }
     val hourFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
     val sessionRef = remember { mutableStateOf<GodSeesCardSession?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -627,18 +640,21 @@ fun CardReplayPanel(
         }
 
         BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(if (fullscreen) Modifier.background(Color.Black) else Modifier),
             contentAlignment = Alignment.TopCenter,
         ) {
-            // 官方样式：画面区在顶部，精确 16:9 铺满屏宽；防变形见 installPlayerCallbacks 注释。
+            // 官方样式：竖屏画面 16:9 铺满屏宽；全屏时按真实比例居中，不拉伸。
             val aspect = state.aspect.floatValue
-            val videoH = maxWidth / aspect
+            val fitW = if (fullscreen) minOf(maxWidth, maxHeight * aspect) else maxWidth
+            val videoH = fitW / aspect
         Column(
             modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = if (fullscreen) Arrangement.Center else Arrangement.Top,
         ) {
             // 顶部画面（16:9，左上角返回箭头叠在画面上，与实时画面/云录像回放位置一致）
             Box(
-                modifier = Modifier.fillMaxWidth().height(videoH).background(Color.Black),
+                modifier = Modifier.width(fitW).height(videoH).background(Color.Black),
                 contentAlignment = Alignment.Center,
             ) {
                 AndroidView(
@@ -660,6 +676,15 @@ fun CardReplayPanel(
                             }
                         }
                     },
+                )
+                // 单击画面切换中心全屏按钮显隐：透明覆盖层位于返回/悬浮按钮之下，按钮点击优先消费
+                Box(
+                    modifier = Modifier.fillMaxSize().pointerInput(fullscreen) {
+                        detectTapGestures {
+                            showFullscreenButton = !showFullscreenButton
+                            Log.i(TAG, "tap -> ${if (showFullscreenButton) "shown" else "hidden"} fullscreen=$fullscreen")
+                        }
+                    }
                 )
                 val error = state.error.value
                 val status = state.status.value
@@ -690,26 +715,76 @@ fun CardReplayPanel(
                 } else if (status != null) {
                     Text(status, color = Color.White)
                 }
-                // 左上角返回箭头（与实时画面/云录像回放一致）
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x4D000000))
-                        .clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = OfficialIcons.Back,
-                        contentDescription = "返回",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
+                // 左上角返回箭头（与实时画面/云录像回放一致；全屏时隐藏，靠中心按钮或系统返回）
+                if (!fullscreen) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x4D000000))
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = OfficialIcons.Back,
+                            contentDescription = "返回",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+
+                // 单击画面唤出的中心全屏按钮：半透明圆形底，2 秒无操作自动隐藏，再次单击画面隐藏
+                if (showFullscreenButton) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x66000000))
+                            .clickable {
+                                showFullscreenButton = false
+                                onToggleFullscreen()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (fullscreen) OfficialIcons.FullscreenExit else OfficialIcons.Fullscreen,
+                            contentDescription = if (fullscreen) "退出全屏" else "全屏播放",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
+                }
+
+                // 全屏播放：画面右下角常驻半透明录制按钮（点一次开始，再点停止）
+                if (fullscreen) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(16.dp)
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x66000000))
+                            .clickable {
+                                if (state.recording.value) stopRecording(wallMs) else startRecording()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (state.recording.value) 18.dp else 20.dp)
+                                .clip(if (state.recording.value) RoundedCornerShape(3.dp) else CircleShape)
+                                .background(Color(0xFFE53935)),
+                        )
+                    }
                 }
             }
 
+            // 全屏只显示画面 + 悬浮按钮 + 右下角录制按钮，页签与控制区隐藏
+            if (!fullscreen) {
             // 页签栏（实时画面 / 云录像 / 卡录像），由详情页注入，位于画面与控制区之间
             headerSlot()
 
@@ -976,6 +1051,7 @@ fun CardReplayPanel(
                     dateSeekTarget.value = null
                     if (target > 0) seekTo(target) else state.status.value = "所选日期没有事件录像"
                 }
+            }
             }
         }
         }
