@@ -2,6 +2,7 @@ package com.clearcam.app.ui.components
 
 import com.clearcam.app.ui.theme.CC
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,12 +15,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,57 +37,99 @@ import com.clearcam.app.data.sdcard.OfficialRtcTalk
 import com.clearcam.app.ui.theme.OfficialCallRed
 
 /**
+ * 实时画面语音对讲的会话持有者：由详情页创建并在页面存活期间常驻。
+ *
+ * 对讲不再由 [TalkButton] 持有：普通画面底部栏与全屏悬浮条各有一个 TalkButton，
+ * 切换全屏时其中一个会被移出组合。若通话生命周期跟随按钮，按钮销毁就会调用
+ * releaseQuietly() 把正在进行的通话挂断。改为统一由本控制器持有：
+ *  - [setSession] 绑定实时画面当前的 LIVE 会话 id（同一个 sid 重复调用无副作用，不打断通话）；
+ *  - 实时会话变化（重连 / 换设备）或页面销毁（[release]）时才释放通话；
+ *  - 两个 TalkButton 共享同一 [state]，任一处点击挂断另一处立即同步。
+ */
+class TalkController(context: Context) {
+    private val appContext: Context = context.applicationContext
+    private val _state = mutableStateOf(OfficialRtcTalk.State.IDLE)
+    val state: State<OfficialRtcTalk.State> = _state
+
+    /** 最近一次通话错误文案（state 变为 ERROR 时由 OfficialRtcTalk 给出）。 */
+    var lastError: String? = null
+        private set
+
+    private var talk: OfficialRtcTalk? = null
+    private var sessionId: String? = null
+
+    /** 绑定实时会话 id：同一会话保持不变；变化或置空时释放旧通话。 */
+    fun setSession(sid: String?) {
+        if (sid == sessionId) return
+        release()
+        sessionId = sid
+        if (sid != null) {
+            talk = OfficialRtcTalk(appContext, sid) { st ->
+                if (st == OfficialRtcTalk.State.ERROR) lastError = talk?.lastError
+                _state.value = st
+            }
+        }
+    }
+
+    /** 是否已绑定可用的实时会话（未绑定时点击通话提示「尚未就绪」）。 */
+    fun hasSession(): Boolean = talk != null
+
+    fun start(): Boolean {
+        val t = talk ?: return false
+        lastError = null
+        return t.start()
+    }
+
+    fun stop() {
+        talk?.stop()
+    }
+
+    /** 释放当前通话与控制器（页面销毁 / 实时会话结束时调用）。 */
+    fun release() {
+        runCatching { talk?.releaseQuietly() }
+        talk = null
+        sessionId = null
+        lastError = null
+        _state.value = OfficialRtcTalk.State.IDLE
+    }
+
+    companion object {
+        /** 通话进行中（含启动中）：用于静音实时预览、保持全屏控制条常驻。 */
+        fun isActive(state: OfficialRtcTalk.State): Boolean =
+            state == OfficialRtcTalk.State.TALKING || state == OfficialRtcTalk.State.STARTING
+    }
+}
+
+/**
  * 语音对讲「通话模式」按钮（对齐官方实时画面底部中央电话键）：
  *  - 点击一次：进入通话模式（官方 QHVCRTCClient.startWithSessionId 全双工 RTC，麦克风 → 设备，设备 → 扬声器）；
  *  - 再次点击：挂断，退出通话模式并释放麦克风；
  *  - 空闲态为浅青圆底 + 官方电话图标，通话/接通中为浅红圆底 + 官方红色挂断图标。
  *
- * 对讲复用实时画面正在播放的 LIVE GodSees 会话（[sharedSessionId]，由 NativeLivePlayer 提供）：
+ * 对讲复用实时画面正在播放的 LIVE GodSees 会话（[TalkController] 绑定的 sid，由 NativeLivePlayer 提供）：
  * 官方 MultiGodSeesSessionFrameCallback 同样是对当前播放 sid 注册监听；只有同一 sid 上的
  * relay_viewer 才会被 QHVCNetGodSees.sendAudio 命中，否则会报 index[-1] wrong 并丢帧。
+ *
+ * 通话生命周期归 [controller] 所有：本按钮被移出组合（切换全屏 / 切换布局）不会挂断通话。
  *
  * @param compact 紧凑模式：用于全屏悬浮条（直径略小）。
  */
 @Composable
 fun TalkButton(
+    controller: TalkController,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     tint: Color = Color.White,
     size: Dp = if (compact) 48.dp else 66.dp,
-    sharedSessionId: String? = null,
-    /** 通话态变化回调：通话期间上层据此静音实时预览播放器，声音改由 RTC 通道输出（对齐官方 usePlayerAudio=false）。 */
-    onCallActiveChanged: ((Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val talkState = remember { mutableStateOf(OfficialRtcTalk.State.IDLE) }
-    val toast = remember { mutableStateOf<String?>(null) }
+    val state = controller.state.value
     /** 用户点击通话但当时没有麦克风权限：授权成功后自动进入通话。 */
     var startAfterGrant by remember { mutableStateOf(false) }
 
-    // 直播会话重建（重新连接 / 切换设备）时同步重建对讲控制器
-    val talk = remember(sharedSessionId) {
-        sharedSessionId?.let { sid ->
-            OfficialRtcTalk(context, sid) { st -> talkState.value = st }
-        }
-    }
-
-    DisposableEffect(talk) {
-        onDispose {
-            runCatching { talk?.releaseQuietly() }
-            talkState.value = OfficialRtcTalk.State.IDLE
-        }
-    }
-
-    LaunchedEffect(talkState.value) {
-        if (talkState.value == OfficialRtcTalk.State.ERROR) {
-            toast.value = talk?.lastError ?: "通话连接失败，请重试"
-        }
-    }
-
-    LaunchedEffect(toast.value) {
-        toast.value?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
-            toast.value = null
+    LaunchedEffect(state) {
+        if (state == OfficialRtcTalk.State.ERROR) {
+            Toast.makeText(context, controller.lastError ?: "通话连接失败，请重试", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -95,20 +137,19 @@ fun TalkButton(
         if (granted) {
             if (startAfterGrant) {
                 startAfterGrant = false
-                if (talk != null) {
-                    if (!talk.start()) toast.value = "通话启动失败"
+                if (!controller.start()) {
+                    Toast.makeText(context, "通话启动失败", Toast.LENGTH_SHORT).show()
                 }
             }
         } else {
             startAfterGrant = false
-            toast.value = "未授予麦克风权限，无法通话"
+            Toast.makeText(context, "未授予麦克风权限，无法通话", Toast.LENGTH_SHORT).show()
         }
     }
 
     fun startCall() {
-        val t = talk
-        if (t == null) {
-            toast.value = "实时画面尚未就绪，请稍候再试"
+        if (controller.state.value == OfficialRtcTalk.State.IDLE && !controller.hasSession()) {
+            Toast.makeText(context, "实时画面尚未就绪，请稍候再试", Toast.LENGTH_SHORT).show()
             return
         }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -116,24 +157,15 @@ fun TalkButton(
             permLauncher.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
-        if (!t.start()) {
-            // 错误提示由 state=ERROR 的 LaunchedEffect 统一 Toast
-        }
+        controller.start()
     }
 
     fun endCall() {
         startAfterGrant = false
-        talk?.stop()
+        controller.stop()
     }
 
-    val inCall = talkState.value == OfficialRtcTalk.State.TALKING || talkState.value == OfficialRtcTalk.State.STARTING
-
-    // 通话期间实时预览播放器静音：避免与 RTC 扬声器双路输出/回声；离开组合或挂断时恢复。
-    val latestOnCallActive by rememberUpdatedState(onCallActiveChanged)
-    LaunchedEffect(inCall) { latestOnCallActive?.invoke(inCall) }
-    DisposableEffect(Unit) {
-        onDispose { latestOnCallActive?.invoke(false) }
-    }
+    val inCall = TalkController.isActive(state)
 
     Box(
         modifier = modifier

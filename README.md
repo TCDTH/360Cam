@@ -2,7 +2,7 @@
 
 用 Jetpack Compose + COUI 实现的第三方 360 摄像机客户端（包名 `com.clearcam.app`），只保留查看自己的摄像机所需的功能：登录、设备列表、实时预览、云录像、卡录像、事件、语音对讲、常看位置（云台收藏）与护眼模式，不含广告、会员弹窗、商城与推荐流。
 
-> 当前版本：**v1.8.9**（versionCode 82），目标 ABI `arm64-v8a`。
+> 当前版本：**v1.8.10**（versionCode 83），目标 ABI `arm64-v8a`。
 
 ## 下载
 
@@ -10,6 +10,7 @@
 
 | 版本 | 安装包 | 大小 | SHA-256 |
 | --- | --- | --- | --- |
+| v1.8.10 | [360Cam-v1.8.10.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8.10/360Cam-v1.8.10.apk) | 24.3 MB | `786c5501a9e684677a4c2270a81ad1a16c6144abde666a3b5267ed4d7b38ff25` |
 | v1.8.9 | [360Cam-v1.8.9.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8.9/360Cam-v1.8.9.apk) | 24.3 MB | `eaf736d419e5fd09a200e7740c22191d13f65ca789b7f177a95a67870b264a97` |
 | v1.8.8 | [360Cam-v1.8.8.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8.8/360Cam-v1.8.8.apk) | 25.5 MB | `b58c24676a7715c4dca01037a2f7947b812d15735151230c47e573ef53ecde76` |
 | v1.8.7 | [360Cam-v1.8.7.apk](https://github.com/TCDTH/360Cam/releases/download/v1.8.7/360Cam-v1.8.7.apk) | 25.5 MB | `169c10dd2a5afbb86c66b08f52d371065b7e415e3942535983d1a69b9afdbbb5` |
@@ -67,7 +68,7 @@ zipalign -p -f 4 app/build/outputs/apk/release/withrtc.apk app/build/outputs/apk
 
 # 3) 签名（示例使用本机 debug keystore）
 apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --key-pass pass:android \
-  --ks-key-alias androiddebugkey --out 360Cam-v1.8.9.apk app/build/outputs/apk/release/aligned.apk
+  --ks-key-alias androiddebugkey --out 360Cam-v1.8.10.apk app/build/outputs/apk/release/aligned.apk
 ```
 
 - debug APK 不含 `rtc_extra.dex`，无法测试对讲；

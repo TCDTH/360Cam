@@ -101,6 +101,7 @@ import com.clearcam.app.ui.components.DayKeyFormat
 import com.clearcam.app.ui.components.EventThumbCard
 import com.clearcam.app.ui.components.RecentDaysBar
 import com.clearcam.app.ui.components.TalkButton
+import com.clearcam.app.ui.components.TalkController
 import com.clearcam.app.ui.components.ccFieldColors
 import com.clearcam.app.ui.components.findActivity
 import com.clearcam.app.ui.components.recentDays
@@ -148,8 +149,10 @@ fun DeviceDetailScreen(
     val anyFullscreen = liveFullscreen || cardFullscreen
     var tab by remember { mutableIntStateOf(initialTab.ordinal) } // 0=实时画面 1=云录像 2=卡录像
     var muted by remember { mutableStateOf(false) }
+    // 语音对讲会话持有者：由详情页持有（不随 TalkButton / 全屏切换销毁），通话中切全屏/退出全屏不挂断
+    val talkController = remember(context) { TalkController(context) }
     // 通话模式下实时预览播放器强制静音：声音由 RTC 通道（WebRTC 远端音轨）输出，避免双路回声
-    var inCall by remember { mutableStateOf(false) }
+    val inCall = TalkController.isActive(talkController.state.value)
     var reloadKey by remember { mutableIntStateOf(0) }
     // 设备设置页（对齐官方：实时画面右上角齿轮 / 首页卡片「设置」进入）
     var showDeviceSettings by remember { mutableStateOf(false) }
@@ -162,6 +165,13 @@ fun DeviceDetailScreen(
     var liveSessionId by remember { mutableStateOf<String?>(null) }
     // 直播悬浮层是否可见（由 LiveVideoArea 的单击显隐逻辑同步）：控制右上角设置齿轮与中心全屏按钮一起出现/隐藏
     var liveOverlayVisible by remember { mutableStateOf(false) }
+
+    // 对讲绑定当前 LIVE 会话：会话变化（重连/换设备）时重建并释放旧通话；同一会话重复绑定不打断通话
+    LaunchedEffect(liveSessionId) { talkController.setSession(liveSessionId) }
+    // 离开详情页时释放通话（切换全屏不会离开本页，通话保持）
+    DisposableEffect(talkController) {
+        onDispose { talkController.release() }
+    }
 
     // ---------- 云台（PTZ）状态：复位校准 / 方向短按单步 & 长按持续 / 位置收藏 ----------
     val ptzScope = rememberCoroutineScope()
@@ -552,142 +562,81 @@ fun DeviceDetailScreen(
         return
     }
 
-    if (liveFullscreen) {
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            LiveVideoArea(
-                device = device,
-                viewModel = viewModel,
-                muted = muted || inCall,
-                fullscreen = true,
-                reloadKey = reloadKey,
-                onReload = { reloadKey++ },
-                onMuteToggle = { muted = !muted },
-                onToggleFullscreen = { toggleFullscreen() },
-                onSessionReady = { liveSessionId = it },
-                talkSessionId = liveSessionId,
-                onCallActiveChanged = { inCall = it },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    } else {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(CC.pageBg)
-                .then(if (cardFullscreen) Modifier else Modifier.statusBarsPadding()),
-        ) {
-            // ---------- 顶部画面 ----------
-            // 卡录像页签不渲染直播画面：GodSees 全局帧钩子只有一处，直播与卡录像并存会
-            // 抢占帧导致卡录像黑屏（见交接文档 L5）。卡录像面板自带画面区，占满本页内容。
-            if (tab != 2 && !cardFullscreen) {
-            // 云录像回放：顶部块不再强制 16:9 —— 画面 16:9 + 其下方独立控制区（细进度条 + 小按钮），
-            // 控件不遮挡画面；实时画面仍是纯 16:9。
-            val cloudNow = cloudPlay
-            Box(
+    // 实时画面区（唯一组合节点）：全屏与非全屏只在同一位置切换容器尺寸，不销毁播放器与对讲会话，
+    // 因此通话中切换全屏 / 退出全屏都不会挂断，画面也不重连。
+    val showLiveArea = liveFullscreen || (tab != 2 && !cardFullscreen && cloudPlay == null)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (liveFullscreen) Color.Black else CC.pageBg)
+            .then(if (cardFullscreen || liveFullscreen) Modifier else Modifier.statusBarsPadding()),
+    ) {
+        if (!liveFullscreen) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (cloudNow != null) Modifier else Modifier.aspectRatio(16f / 9f))
-                    .background(Color.Black)
-                    .clipToBounds()
-                    .onGloballyPositioned { coords ->
-                        val b = coords.boundsInWindow()
-                        videoBounds = AndroidRect(
-                            b.left.roundToInt(), b.top.roundToInt(),
-                            b.right.roundToInt(), b.bottom.roundToInt(),
-                        )
-                    },
+                    .fillMaxSize()
+                    .background(CC.pageBg),
             ) {
-                val cloud = cloudNow
-                if (cloud != null) {
-                    // 云录像回放：在顶部画面区播放（对齐官方，不弹窗）
-                    val idx = cloudPlayIndex
-                    val list = cloudPlayList
-                    CloudReplaySurface(
-                        url = cloudResolvedUrl ?: "",
-                        resolving = cloudResolvedUrl == null,
-                        onPrev = if (idx > 0 && list.getOrNull(idx - 1)?.videoUrl?.isNotBlank() == true) {
-                            { startCloudPlay(list, idx - 1) }
-                        } else null,
-                        onNext = if (idx >= 0 && idx < list.lastIndex && list.getOrNull(idx + 1)?.videoUrl?.isNotBlank() == true) {
-                            { startCloudPlay(list, idx + 1) }
-                        } else null,
-                        indexText = if (list.isNotEmpty() && idx in list.indices) "${idx + 1}/${list.size}" else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    LiveVideoArea(
-                        device = device,
-                        viewModel = viewModel,
-                        muted = muted || inCall,
-                        fullscreen = false,
-                        reloadKey = reloadKey,
-                        onReload = { reloadKey++ },
-                        onMuteToggle = { muted = !muted },
-                        onToggleFullscreen = { toggleFullscreen() },
-                        onSessionReady = { liveSessionId = it },
-                        talkSessionId = liveSessionId,
-                        onCallActiveChanged = { inCall = it },
-                        onOverlayVisibleChange = { liveOverlayVisible = it },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                // 左上角返回（官方样式：白色 < 叠在画面上）；回放时先退出回放。
-                // 实时画面时与中心全屏按钮、右上角齿轮共用悬浮显隐逻辑（单击画面唤出，2 秒自动隐藏或再次单击隐藏）；
-                // 云录像回放没有悬浮层，返回按钮常驻以便退出回放。
-                if (cloudPlay != null || liveOverlayVisible) {
+                // ---------- 顶部画面 ----------
+                // 卡录像页签不渲染直播画面：GodSees 全局帧钩子只有一处，直播与卡录像并存会
+                // 抢占帧导致卡录像黑屏（见交接文档 L5）。卡录像面板自带画面区，占满本页内容。
+                if (tab != 2 && !cardFullscreen) {
+                    // 云录像回放：顶部块不再强制 16:9 —— 画面 16:9 + 其下方独立控制区（细进度条 + 小按钮），
+                    // 控件不遮挡画面；实时画面仍是纯 16:9，由外层实时画面节点叠在此占位区上绘制。
+                    val cloudNow = cloudPlay
                     Box(
                         modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(8.dp)
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x66000000))
-                            .clickable(onClick = {
-                                if (cloudPlay != null) {
-                                    exitCloudPlay()
-                                } else {
-                                    liveOverlayVisible = false
-                                    Log.i("LiveOverlay", "back -> exit live")
-                                    onBack()
-                                }
-                            }),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = OfficialIcons.Back,
-                            contentDescription = "返回",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                }
-                // 右上角设置入口（对齐官方：齿轮 → 设备设置页）：与中心全屏按钮共用悬浮显隐逻辑
-                // （单击画面唤出，2 秒无操作或再次单击画面隐藏）
-                if (cloudPlay == null && liveOverlayVisible) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x66000000))
-                            .clickable {
-                                liveOverlayVisible = false
-                                Log.i("LiveOverlay", "gear -> open device settings")
-                                showDeviceSettings = true
+                            .fillMaxWidth()
+                            .then(if (cloudNow != null) Modifier else Modifier.aspectRatio(16f / 9f))
+                            .background(Color.Black)
+                            .clipToBounds()
+                            .onGloballyPositioned { coords ->
+                                val b = coords.boundsInWindow()
+                                videoBounds = AndroidRect(
+                                    b.left.roundToInt(), b.top.roundToInt(),
+                                    b.right.roundToInt(), b.bottom.roundToInt(),
+                                )
                             },
-                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = OfficialIcons.Settings,
-                            contentDescription = "设置",
-                            tint = Color.White,
-                            modifier = Modifier.size(21.dp),
-                        )
+                        val cloud = cloudNow
+                        if (cloud != null) {
+                            // 云录像回放：在顶部画面区播放（对齐官方，不弹窗）
+                            val idx = cloudPlayIndex
+                            val list = cloudPlayList
+                            CloudReplaySurface(
+                                url = cloudResolvedUrl ?: "",
+                                resolving = cloudResolvedUrl == null,
+                                onPrev = if (idx > 0 && list.getOrNull(idx - 1)?.videoUrl?.isNotBlank() == true) {
+                                    { startCloudPlay(list, idx - 1) }
+                                } else null,
+                                onNext = if (idx >= 0 && idx < list.lastIndex && list.getOrNull(idx + 1)?.videoUrl?.isNotBlank() == true) {
+                                    { startCloudPlay(list, idx + 1) }
+                                } else null,
+                                indexText = if (list.isNotEmpty() && idx in list.indices) "${idx + 1}/${list.size}" else null,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            // 云录像回放没有悬浮层，返回按钮常驻以便退出回放
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp)
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x66000000))
+                                    .clickable(onClick = { exitCloudPlay() }),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = OfficialIcons.Back,
+                                    contentDescription = "返回",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
                     }
                 }
-            }
-            }
             // 卡录像页签不渲染顶部块：画面 + 页签栏由 CardReplayPanel 内部按官方顺序渲染。
 
             // ---------- 页签栏：实时画面 / 云录像 / 卡录像 ----------
@@ -795,9 +744,8 @@ fun DeviceDetailScreen(
                 }
                 BottomBarSlot(modifier = Modifier.weight(1.2f)) {
                     TalkButton(
+                        controller = talkController,
                         size = 56.dp,
-                        sharedSessionId = liveSessionId,
-                        onCallActiveChanged = { inCall = it },
                     )
                 }
                 BottomBarSlot(modifier = Modifier.weight(1f)) {
@@ -806,6 +754,84 @@ fun DeviceDetailScreen(
                         contentDescription = if (muted) "取消静音" else "静音",
                         onClick = { muted = !muted },
                     )
+                }
+            }
+            }
+        }
+
+        // ---------- 实时画面（同一组合节点：全屏/退出全屏只切换容器尺寸与位置，不重建播放器与对讲） ----------
+        if (showLiveArea) {
+            Box(
+                modifier = if (liveFullscreen) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clipToBounds()
+                },
+            ) {
+                LiveVideoArea(
+                    device = device,
+                    viewModel = viewModel,
+                    muted = muted || inCall,
+                    fullscreen = liveFullscreen,
+                    inCall = inCall,
+                    talkController = talkController,
+                    reloadKey = reloadKey,
+                    onReload = { reloadKey++ },
+                    onMuteToggle = { muted = !muted },
+                    onToggleFullscreen = { toggleFullscreen() },
+                    onSessionReady = { liveSessionId = it },
+                    onOverlayVisibleChange = { liveOverlayVisible = it },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // 左上角返回 / 右上角设置齿轮：非全屏时与中心全屏按钮共用悬浮显隐逻辑
+                // （单击画面唤出，2 秒自动隐藏或再次单击隐藏）；全屏不显示顶栏，靠中心按钮或系统返回键退出
+                if (!liveFullscreen && liveOverlayVisible) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x66000000))
+                            .clickable(onClick = {
+                                liveOverlayVisible = false
+                                Log.i("LiveOverlay", "back -> exit live")
+                                onBack()
+                            }),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = OfficialIcons.Back,
+                            contentDescription = "返回",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x66000000))
+                            .clickable {
+                                liveOverlayVisible = false
+                                Log.i("LiveOverlay", "gear -> open device settings")
+                                showDeviceSettings = true
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = OfficialIcons.Settings,
+                            contentDescription = "设置",
+                            tint = Color.White,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1278,14 +1304,14 @@ private fun LiveVideoArea(
     viewModel: AppViewModel,
     muted: Boolean,
     fullscreen: Boolean,
+    inCall: Boolean,
+    talkController: TalkController,
     reloadKey: Int,
     onReload: () -> Unit,
     onMuteToggle: () -> Unit,
     onToggleFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
     onSessionReady: (String?) -> Unit = {},
-    talkSessionId: String? = null,
-    onCallActiveChanged: (Boolean) -> Unit = {},
     onOverlayVisibleChange: (Boolean) -> Unit = {},
 ) {
     val density = LocalDensity.current
@@ -1306,8 +1332,19 @@ private fun LiveVideoArea(
     // 2 秒无操作自动消失（任何触摸/缩放/点按控制条都会通过 interactionSeq 重新计时）。
     var showFullscreenButton by remember { mutableStateOf(false) }
     var interactionSeq by remember { mutableIntStateOf(0) }
-    // 全屏通话态：通话中保持底部控制条常驻且不自动隐藏，避免 TalkButton 被移出组合触发 releaseQuietly 导致自动挂断
-    var callActive by remember { mutableStateOf(false) }
+    // 通话态由详情页的 TalkController 统一持有：全屏通话中保持底部控制条常驻且不自动隐藏，
+    // 挂断入口不会被隐藏；切换全屏也不会销毁对讲会话
+    val callActive = inCall
+    val holdOverlay = fullscreen && callActive
+    // 挂断后重新开始 2 秒自动隐藏计时：全屏下控制条与中心按钮短暂保留后一起隐藏
+    var wasInCall by remember { mutableStateOf(false) }
+    LaunchedEffect(callActive) {
+        if (wasInCall && !callActive && fullscreen) {
+            showFullscreenButton = true
+        }
+        wasInCall = callActive
+        interactionSeq++
+    }
 
     // 重新连接时清空错误并显示加载中
     LaunchedEffect(reloadKey) {
@@ -1396,9 +1433,10 @@ private fun LiveVideoArea(
         }
     }
 
-    // 全屏悬浮按钮自动隐藏：显示后 2 秒内没有新的触摸/缩放操作则消失；通话中保持显示（避免控制条被移除而挂断）
-    LaunchedEffect(showFullscreenButton, interactionSeq, callActive) {
-        if (showFullscreenButton && !callActive) {
+    // 全屏悬浮按钮自动隐藏：显示后 2 秒内没有新的触摸/缩放操作则消失。
+    // 全屏通话中只隐藏中心「退出全屏」按钮，底部控制条（含挂断键）由 holdOverlay 保持常驻。
+    LaunchedEffect(showFullscreenButton, interactionSeq) {
+        if (showFullscreenButton) {
             delay(2000)
             Log.i("LiveOverlay", "auto-hide fullscreen=$fullscreen")
             showFullscreenButton = false
@@ -1444,11 +1482,10 @@ private fun LiveVideoArea(
                             if (msg == "gesture tap") {
                                 // 非全屏：单击唤出中心全屏按钮；全屏：唤出中心退出全屏按钮 + 底部控制栏。
                                 // 悬浮层已显示时再次单击画面则隐藏（切换），而不是重置 2 秒计时。
-                                // 通话中不隐藏悬浮层：底部控制条含挂断键，隐藏会移除 TalkButton 并挂断。
-                                if (!callActive) {
-                                    showFullscreenButton = !showFullscreenButton
-                                }
-                                Log.i("LiveOverlay", "tap -> ${if (showFullscreenButton || callActive) "shown" else "hidden"} fullscreen=$fullscreen call=$callActive")
+                                // 通话中同样可唤出中心「退出全屏」按钮：对讲会话由 TalkController 持有，
+                                // 切换全屏不会挂断；底部控制条（含挂断键）在通话中始终常驻（holdOverlay）。
+                                showFullscreenButton = !showFullscreenButton
+                                Log.i("LiveOverlay", "tap -> ${if (showFullscreenButton) "shown" else "hidden"} fullscreen=$fullscreen call=$callActive")
                             } else {
                                 handleGesture(msg)
                             }
@@ -1547,8 +1584,8 @@ private fun LiveVideoArea(
 
         if (fullscreen) {
             // 全屏：不显示常驻顶栏；单击画面时底部悬浮缩放/静音/通话条出现，2 秒无操作随中心按钮一起隐藏；
-            // 通话中控制条常驻（含红色挂断键），不会被自动隐藏或再次单击画面移除
-            if (showFullscreenButton || callActive) {
+            // 全屏通话中控制条常驻（含红色挂断键），不会被自动隐藏或再次单击画面移除
+            if (showFullscreenButton || holdOverlay) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1604,14 +1641,9 @@ private fun LiveVideoArea(
                         )
                     }
                     TalkButton(
+                        controller = talkController,
                         compact = true,
                         tint = Color.White,
-                        sharedSessionId = talkSessionId,
-                        onCallActiveChanged = {
-                            callActive = it
-                            interactionSeq++
-                            onCallActiveChanged(it)
-                        },
                     )
                 }
             }
