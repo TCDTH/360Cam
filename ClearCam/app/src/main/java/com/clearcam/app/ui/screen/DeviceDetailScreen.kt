@@ -1306,6 +1306,8 @@ private fun LiveVideoArea(
     // 2 秒无操作自动消失（任何触摸/缩放/点按控制条都会通过 interactionSeq 重新计时）。
     var showFullscreenButton by remember { mutableStateOf(false) }
     var interactionSeq by remember { mutableIntStateOf(0) }
+    // 全屏通话态：通话中保持底部控制条常驻且不自动隐藏，避免 TalkButton 被移出组合触发 releaseQuietly 导致自动挂断
+    var callActive by remember { mutableStateOf(false) }
 
     // 重新连接时清空错误并显示加载中
     LaunchedEffect(reloadKey) {
@@ -1394,9 +1396,9 @@ private fun LiveVideoArea(
         }
     }
 
-    // 全屏悬浮按钮自动隐藏：显示后 2 秒内没有新的触摸/缩放操作则消失
-    LaunchedEffect(showFullscreenButton, interactionSeq) {
-        if (showFullscreenButton) {
+    // 全屏悬浮按钮自动隐藏：显示后 2 秒内没有新的触摸/缩放操作则消失；通话中保持显示（避免控制条被移除而挂断）
+    LaunchedEffect(showFullscreenButton, interactionSeq, callActive) {
+        if (showFullscreenButton && !callActive) {
             delay(2000)
             Log.i("LiveOverlay", "auto-hide fullscreen=$fullscreen")
             showFullscreenButton = false
@@ -1442,8 +1444,11 @@ private fun LiveVideoArea(
                             if (msg == "gesture tap") {
                                 // 非全屏：单击唤出中心全屏按钮；全屏：唤出中心退出全屏按钮 + 底部控制栏。
                                 // 悬浮层已显示时再次单击画面则隐藏（切换），而不是重置 2 秒计时。
-                                showFullscreenButton = !showFullscreenButton
-                                Log.i("LiveOverlay", "tap -> ${if (showFullscreenButton) "shown" else "hidden"} fullscreen=$fullscreen")
+                                // 通话中不隐藏悬浮层：底部控制条含挂断键，隐藏会移除 TalkButton 并挂断。
+                                if (!callActive) {
+                                    showFullscreenButton = !showFullscreenButton
+                                }
+                                Log.i("LiveOverlay", "tap -> ${if (showFullscreenButton || callActive) "shown" else "hidden"} fullscreen=$fullscreen call=$callActive")
                             } else {
                                 handleGesture(msg)
                             }
@@ -1541,8 +1546,9 @@ private fun LiveVideoArea(
         }
 
         if (fullscreen) {
-            // 全屏：不显示常驻顶栏；单击画面时底部悬浮缩放/静音/通话条出现，2 秒无操作随中心按钮一起隐藏
-            if (showFullscreenButton) {
+            // 全屏：不显示常驻顶栏；单击画面时底部悬浮缩放/静音/通话条出现，2 秒无操作随中心按钮一起隐藏；
+            // 通话中控制条常驻（含红色挂断键），不会被自动隐藏或再次单击画面移除
+            if (showFullscreenButton || callActive) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1602,6 +1608,7 @@ private fun LiveVideoArea(
                         tint = Color.White,
                         sharedSessionId = talkSessionId,
                         onCallActiveChanged = {
+                            callActive = it
                             interactionSeq++
                             onCallActiveChanged(it)
                         },
